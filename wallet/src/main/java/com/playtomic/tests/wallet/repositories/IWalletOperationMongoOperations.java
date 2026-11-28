@@ -8,6 +8,9 @@ import java.math.BigDecimal;
 
 /** Defines conditional transitions that prevent concurrent callers from finalizing an operation twice. */
 public interface IWalletOperationMongoOperations {
+    /** Ensures the index for a wallet's unsettled top-ups before entering a mutation transaction. */
+    Mono<String> ensureCapacityIndex();
+
     /** Ensures the index used to find operations eligible for reconciliation. */
     Mono<String> ensureReconciliationIndex();
 

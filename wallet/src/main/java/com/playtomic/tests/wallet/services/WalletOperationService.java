@@ -77,7 +77,8 @@ public class WalletOperationService {
                     .flatMap(wallet -> checkCapacity(wallet.getId(), wallet.getBalance()))
                     .thenReturn(operation)));
         }
-        return WalletOutcome.optional(insert.onErrorResume(walletTransactions::isDuplicateKey, ignored -> Mono.empty()));
+        return WalletOutcome.optional(operationEntityService.ensureCapacityIndex()
+                .then(insert.onErrorResume(walletTransactions::isDuplicateKey, ignored -> Mono.empty())));
     }
 
     /** Records the provider outcome for an operation in its expected payment state. */
@@ -119,7 +120,8 @@ public class WalletOperationService {
                                     "Recorded payment wallet or currency unavailable")))))
                     .map(updated -> new Transition(updated, true));
         }));
-        return WalletOutcome.optional(walletTransactions.execute(work).map(change -> change.report(WalletLogEvent.FINALIZED)));
+        return WalletOutcome.optional(operationEntityService.ensureCapacityIndex()
+                .then(walletTransactions.execute(work)).map(change -> change.report(WalletLogEvent.FINALIZED)));
     }
 
     private Mono<WalletOperationModel> markPaymentStatus(String id, WalletOperationStatus outcome) {
