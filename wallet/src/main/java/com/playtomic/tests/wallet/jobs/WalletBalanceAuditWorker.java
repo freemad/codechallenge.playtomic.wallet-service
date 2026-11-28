@@ -54,8 +54,12 @@ public class WalletBalanceAuditWorker {
     public Mono<Void> publish() {
         return batch(() -> store.claimAlert(Instant.now(), props.getLease()).flatMap(row -> {
             String id = row.id();
-            String payload = json.writeValueAsString(Map.of("eventId", id, "eventType", "WalletBalanceDiscrepancy", "schemaVersion", 1));
-            return Mono.fromFuture(() -> kafka.send(props.getTopic(), id, payload), true).subscribeOn(Schedulers.boundedElastic())
+            String topic = switch (row.kind()) {
+                case SNAPSHOT_EXPIRED -> props.getIncidentTopic();
+                case DISCREPANCY -> props.getTopic();
+            };
+            String payload = json.writeValueAsString(Map.of("eventId", id, "eventType", row.kind().eventType, "schemaVersion", 1));
+            return Mono.fromFuture(() -> kafka.send(topic, id, payload), true).subscribeOn(Schedulers.boundedElastic())
                     .then(Mono.defer(() -> store.acknowledge(row))).doOnNext(owned -> {
                         if (!owned) WalletLogEvent.AUDIT_ALERT_FAILED.fields().addKeyValue("reason", "lost_lease").log();
                     });

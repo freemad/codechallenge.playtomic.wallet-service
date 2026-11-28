@@ -53,7 +53,7 @@ MongoDB is authoritative for wallet balances and recorded operations; only the p
 | Timeout, lost response, or abandoned pending operation with no receipt | The opt-in worker moves stale pending operations to review. For a referenced local Stripe charge it issues a GET, never another POST. | Only matching reference, currency and numeric amount authorize action: record the accepted receipt for local settlement, or close a confirmed decline without credit. A 404, mismatch or failed lookup leaves the operation in review. |
 | Process dies or Mongo elects a primary after the receipt commits | Replay the original key or run reconciliation | Only local settlement remains. The worker never charges. |
 | Kafka accepts an event but the relay cannot acknowledge it in Mongo | Republish after claim expiry; consumer deduplicates by `eventId` | Delivery is at least once, not exactly once. Broker availability does not define whether a credit committed. |
-| Historical audit disagrees or the snapshot is unavailable | Preserve discrepancy evidence and block that wallet, or leave the cutoff due if unavailable | Never substitute today's balance for a historical snapshot or silently repair money. |
+| Historical audit disagrees, or the cutoff cannot be read | A mismatch blocks that audit and raises a discrepancy. Confirmed `SnapshotTooOld` blocks it and raises an operational incident. Transient failures leave it due for retry. | Never substitute today's balance for a historical snapshot or silently repair money. |
 
 ## Data and design trade-offs
 
