@@ -1,5 +1,6 @@
 package com.playtomic.tests.wallet.services.entity;
 
+import com.mongodb.MongoWriteException;
 import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.wallet.contracts.IWalletEntityService;
 import com.playtomic.tests.wallet.entities.WalletOperationEntity;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static com.playtomic.tests.common.utils.ExceptionNormalizer.normalize;
 
@@ -31,6 +33,10 @@ import static com.playtomic.tests.common.utils.ExceptionNormalizer.normalize;
 @Service
 @RequiredArgsConstructor
 public class WalletOperationEntityService implements IWalletEntityService<WalletOperationModel, WalletOperationEntity> {
+    // The driver preserves the duplicate index name in errmsg, not as a structured keyPattern.
+    private static final Pattern OPERATION_ID_DUPLICATE = Pattern.compile(
+            "^E11000 duplicate key error collection: \\S+\\.wallet_operations index: _id_ dup key:");
+
     @Getter(onMethod_ = @Override)
     private final WalletOperationRepository repository;
     @Getter(onMethod_ = @Override)
@@ -64,9 +70,16 @@ public class WalletOperationEntityService implements IWalletEntityService<Wallet
                 return Mono.error(new BusinessException(WalletErrorCode.INVALID_REQUEST,
                         "Amount must be exactly representable as Decimal128", cause));
             }
-            return getMonoEntityConverter().apply(request).flatMap(repository::insert)
+            return getMonoEntityConverter().apply(request).flatMap(entity -> repository.insert(entity)
+                            .onErrorMap(WalletOperationEntityService::isReservationCollision,
+                                    cause -> new BusinessException(WalletErrorCode.RESERVATION_ALREADY_EXISTS, "", cause)))
                     .switchIfEmpty(Mono.error(() -> normalize(new IllegalStateException("Wallet operation was not inserted"))));
         }).flatMap(this::mapOperation);
+    }
+
+    private static boolean isReservationCollision(Throwable failure) {
+        return failure instanceof DuplicateKeyException && failure.getCause() instanceof MongoWriteException write
+                && write.getCode() == 11000 && OPERATION_ID_DUPLICATE.matcher(write.getError().getMessage()).lookingAt();
     }
 
     /** Moves a top-up to the next state only when its current state is expected. */

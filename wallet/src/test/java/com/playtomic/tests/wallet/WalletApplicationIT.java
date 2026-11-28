@@ -544,11 +544,17 @@ class WalletApplicationIT {
         Query eventId = Query.query(Criteria.where("_id").is(id));
         StepVerifier.create(seedWallet("receipt-recovery", "4.00").then(operations.reserve(request))
                         .doOnNext(WalletApplicationIT::presentResult)
-                        .then(operations.recordReceipt(id, "payment-recovery"))
+                        .then(operations.reserve(request)))
+                .assertNext(result -> assertThat(successfulResult(result)).isEmpty())
+                .expectComplete().verify(DEADLINE);
+        assertThat(output.getOut()).doesNotContain("\"event\":\"mutation.failed\"");
+        StepVerifier.create(operations.recordReceipt(id, "payment-recovery")
                         .doOnNext(result -> assertThat(presentResult(result).getStatus()).isEqualTo(WALLET_OPERATION_STATUS_RECEIPT_RECORDED))
                         .then(mongo.insert(new Document("_id", id), "wallet_outbox"))
                         .then(operations.apply(id)))
                 .expectError(org.springframework.dao.DuplicateKeyException.class).verify(DEADLINE);
+        assertThat(output.getOut().lines()).anyMatch(line -> line.contains("\"event\":\"mutation.failed\"")
+                && line.contains("\"level\":\"ERROR\"") && line.contains("\"mongoCode\":11000"));
         assertThat(output.getOut()).contains("\"event\":\"receipt.committed\"").doesNotContain("\"event\":\"operation.finalized\"");
         Query postings = Query.query(Criteria.where("walletId").is("receipt-recovery"));
         StepVerifier.create(mongo.count(postings, "wallet_ledger")).expectNext(0L).verifyComplete();
