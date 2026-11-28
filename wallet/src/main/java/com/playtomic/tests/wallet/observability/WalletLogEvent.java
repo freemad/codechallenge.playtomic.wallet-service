@@ -12,18 +12,33 @@ import static org.slf4j.event.Level.*;
 /** Wallet diagnostic vocabulary. IDs are derived, never raw wallet or provider identifiers. */
 @RequiredArgsConstructor
 public enum WalletLogEvent {
-    RESERVED(INFO, "operation.reserved"), REPLAY(DEBUG, "operation.replay"), CONFLICT(DEBUG, "operation.conflict"),
-    MUTATION_REJECTED(DEBUG, "mutation.rejected"), MUTATION_FAILED(ERROR, "mutation.failed"),
-    DISPATCH(INFO, "payment.dispatch"), RECEIVED(INFO, "payment.receipt_returned"), DECLINED(INFO, "payment.declined"),
-    BREAKER_OPEN(WARN, "payment.not_permitted"), UNCONFIRMED(WARN, "payment.unconfirmed"), CANCELLED(WARN, "payment.cancelled"),
-    RECEIPT_COMMITTED(INFO, "receipt.committed"), DUPLICATE_RECEIPT(WARN, "receipt.duplicate"),
-    FINALIZED(INFO, "operation.finalized"), TRANSACTION_RETRY(DEBUG, "transaction.retry"),
-    REVIEW(WARN, "reconciliation.review"), RECOVERY_FAILED(WARN, "reconciliation.apply_failed"),
-    AUDIT_DISCREPANCY(ERROR, "audit.balance_discrepancy"), AUDIT_FAILED(ERROR, "audit.run_failed"),
+    RESERVED(INFO, "operation.reserved"),
+    REPLAY(DEBUG, "operation.replay"),
+    CONFLICT(DEBUG, "operation.conflict"),
+    MUTATION_REJECTED(DEBUG, "mutation.rejected"),
+    MUTATION_FAILED(ERROR, "mutation.failed"),
+    DISPATCH(INFO, "payment.dispatch"),
+    RECEIVED(INFO, "payment.receipt_returned"),
+    DECLINED(INFO, "payment.declined"),
+    BREAKER_OPEN(WARN, "payment.not_permitted"),
+    UNCONFIRMED(WARN, "payment.unconfirmed"),
+    CANCELLED(WARN, "payment.cancelled"),
+    RECEIPT_COMMITTED(INFO, "receipt.committed"),
+    DUPLICATE_RECEIPT(WARN, "receipt.duplicate"),
+    FINALIZED(INFO, "operation.finalized"),
+    TRANSACTION_RETRY(DEBUG, "transaction.retry"),
+    REVIEW(WARN, "reconciliation.review"),
+    RECOVERY_FAILED(WARN, "reconciliation.apply_failed"),
+    AUDIT_DISCREPANCY(ERROR, "audit.balance_discrepancy"),
+    AUDIT_FAILED(ERROR, "audit.run_failed"),
+    AUDIT_SNAPSHOT_EXPIRED(ERROR, "audit.snapshot_expired"),
     AUDIT_ALERT_FAILED(ERROR, "audit.alert_delivery_incomplete"),
     RECONCILIATION_FAILED(ERROR, "reconciliation.run_failed"),
-    BROKER_ACCEPTED(DEBUG, "outbox.broker_accepted"), ACKNOWLEDGED(INFO, "outbox.acknowledged"),
-    LOST_LEASE(WARN, "outbox.lost_lease"), DELIVERY_INCOMPLETE(WARN, "outbox.delivery_incomplete"), RELAY_FAILED(ERROR, "outbox.run_failed");
+    BROKER_ACCEPTED(DEBUG, "outbox.broker_accepted"),
+    ACKNOWLEDGED(INFO, "outbox.acknowledged"),
+    LOST_LEASE(WARN, "outbox.lost_lease"),
+    DELIVERY_INCOMPLETE(WARN, "outbox.delivery_incomplete"),
+    RELAY_FAILED(ERROR, "outbox.run_failed");
 
     private static final Pattern OPERATION_ID = Pattern.compile("[0-9a-f]{64}");
     private final Level level;

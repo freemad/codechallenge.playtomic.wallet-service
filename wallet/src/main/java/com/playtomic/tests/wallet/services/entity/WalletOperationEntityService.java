@@ -37,6 +37,11 @@ public class WalletOperationEntityService implements IWalletEntityService<Wallet
     private final WalletOperationEntityMapper mapper;
     private final IWalletOperationMongoOperations mongoOperations;
 
+    /** Makes the per-wallet capacity index ready outside the mutation transaction. */
+    public Mono<String> ensureCapacityIndex() {
+        return mongoOperations.ensureCapacityIndex();
+    }
+
     /** Looks up the model for the supplied identifier. */
     @Override
     public Mono<WalletOperationModel> findById(String id) {

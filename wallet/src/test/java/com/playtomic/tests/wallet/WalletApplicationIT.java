@@ -400,6 +400,22 @@ class WalletApplicationIT {
     }
 
     @Test
+    void admissionAndReconciliationProvisionSeparateIndexes() {
+        assertThat(applicationContext.getBeansOfType(WalletReconciliationJob.class)).isEmpty();
+        String id = "capacity-index";
+        var keys = mongo.execute("wallet_operations", collection -> collection.listIndexes())
+                .map(index -> index.get("key", Document.class).toJson()).collectList();
+        String capacity = new Document("walletId", 1).append("type", 1).append("status", 1).toJson();
+        String reconciliation = new Document("type", 1).append("status", 1).append("updatedAt", 1).append("_id", 1).toJson();
+        StepVerifier.create(seedWallet(id, "1E+34").then(mutations.topUp(id, "key", BigDecimal.ONE, "EUR", TEST_CARD))
+                        .doOnNext(result -> assertFailure(result, WalletErrorCode.INVALID_REQUEST)).then(keys))
+                .assertNext(actual -> assertThat(actual).contains(capacity)).expectComplete().verify(DEADLINE);
+        StepVerifier.create(operationEntities.ensureReconciliationIndex().then(keys))
+                .assertNext(actual -> assertThat(actual).contains(capacity, reconciliation)).expectComplete().verify(DEADLINE);
+        verifyNoInteractions(stripe);
+    }
+
+    @Test
     void inexactCreditNeverDispatches() {
         String id = "credit-overflow";
         StepVerifier.create(seedWallet(id, "1E+34").then(mutations.topUp(id, "key", BigDecimal.ONE, "EUR", TEST_CARD)))

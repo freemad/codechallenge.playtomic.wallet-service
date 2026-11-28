@@ -1,8 +1,8 @@
 package com.playtomic.tests.wallet.repositories;
 
+import com.playtomic.tests.wallet.constants.WalletWorkerParam;
 import com.playtomic.tests.wallet.entities.WalletOperationEntity;
 import com.playtomic.tests.wallet.enums.WalletOperationMongoStatus;
-import lombok.RequiredArgsConstructor;
 import org.bson.types.Decimal128;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.ReactiveMongoOperations;
@@ -21,13 +21,26 @@ import static com.playtomic.tests.wallet.enums.WalletOperationMongoType.TOP_UP;
 import static org.springframework.data.domain.Sort.Direction.ASC;
 
 @Repository
-@RequiredArgsConstructor
 class WalletOperationMongoOperations implements IWalletOperationMongoOperations {
     private static final String TYPE = "type";
     private static final String STATUS = "status";
+    private static final String WALLET_ID = "walletId";
     private static final String UPDATED_AT = "updatedAt";
 
     private final ReactiveMongoOperations mongo;
+    private final Mono<String> capacityIndex;
+
+    WalletOperationMongoOperations(ReactiveMongoOperations mongo) {
+        this.mongo = mongo;
+        this.capacityIndex = WalletWorkerParam.cacheSuccessfulIndex(Mono.defer(() -> mongo.indexOps(WalletOperationEntity.class)
+                .createIndex(new Index().on(WALLET_ID, ASC).on(TYPE, ASC).on(STATUS, ASC))
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException("Capacity index was not created")))));
+    }
+
+    @Override
+    public Mono<String> ensureCapacityIndex() {
+        return capacityIndex;
+    }
 
     /** Ensures the index used to find operations eligible for reconciliation. */
     @Override
