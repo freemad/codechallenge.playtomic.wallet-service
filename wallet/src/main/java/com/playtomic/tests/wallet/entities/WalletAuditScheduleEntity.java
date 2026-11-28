@@ -1,11 +1,7 @@
 package com.playtomic.tests.wallet.entities;
 
 import com.playtomic.tests.common.contracts.models.IEntity;
-import lombok.EqualsAndHashCode;
-import lombok.RequiredArgsConstructor;
-import lombok.Setter;
-import lombok.ToString;
-import lombok.Value;
+import lombok.*;
 import lombok.experimental.Accessors;
 import lombok.experimental.NonFinal;
 import org.springframework.data.annotation.Transient;
@@ -18,7 +14,9 @@ import java.io.Serial;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** Tracks a wallet's next audit cutoff, opening checkpoint and worker claim. */
+/**
+ * Tracks a wallet's next audit cutoff, opening checkpoint and worker claim.
+ */
 @Value
 @RequiredArgsConstructor
 @Document("wallet_audit_schedule")
@@ -26,10 +24,15 @@ public class WalletAuditScheduleEntity implements IEntity<String> {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    @MongoId String id;
+    @MongoId
+    String id;
     String currency;
-    @Field(targetType = FieldType.DECIMAL128) BigDecimal openingBalance;
+    @Field(targetType = FieldType.DECIMAL128)
+    BigDecimal openingBalance;
     long openingSequence;
+    @Field(targetType = FieldType.DECIMAL128)
+    BigDecimal verifiedBalance;
+    Long verifiedSequence;
     Instant nextCutoff;
     String token;
     boolean blocked;

@@ -94,6 +94,24 @@ class WalletBalanceAuditIT {
         assertThat(result.getLong("ledgerSequence")).isEqualTo(3L);
         assertThat(result.getDate("cutoffAt").toInstant()).isEqualTo(cutoff);
         assertThat(result.getDate("calculationTimestamp").toInstant()).isAfterOrEqualTo(cutoff);
+
+        var scheduleQuery = Query.query(Criteria.where("_id").is(id));
+        var schedule = mongo.findOne(scheduleQuery, Document.class, "wallet_audit_schedule").block(LIMIT);
+        assertThat(schedule).containsEntry("verifiedSequence", 2L).containsEntry("nextCutoff", Date.from(cutoff.plus(Duration.ofDays(1))));
+        assertThat(money(schedule, "verifiedBalance")).isEqualByComparingTo("13.25");
+        // Remove the verified prefix in this disposable fixture: replay from enrollment would now fail.
+        assertThat(mongo.remove(Query.query(Criteria.where("walletId").is(id).and("sequence").lte(2L)), "wallet_ledger")
+                .block(LIMIT).getDeletedCount()).isEqualTo(2L);
+        Instant secondCutoff = serverTime().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusSeconds(1);
+        mongo.updateFirst(scheduleQuery, new Update().set("nextCutoff", Date.from(secondCutoff)), "wallet_audit_schedule").block(LIMIT);
+        awaitCutoff(secondCutoff);
+        assertThat(audit.auditNext(LIMIT).block(LIMIT)).isTrue();
+        var advanced = mongo.findOne(scheduleQuery, Document.class, "wallet_audit_schedule").block(LIMIT);
+        assertThat(advanced).containsEntry("verifiedSequence", 3L).containsEntry("openingSequence", 0L)
+                .containsEntry("nextCutoff", Date.from(secondCutoff.plus(Duration.ofDays(1))));
+        assertThat(money(advanced, "verifiedBalance")).isEqualByComparingTo("20.25");
+        assertThat(money(advanced, "openingBalance")).isEqualByComparingTo("10");
+        assertThat(wallet(id)).containsEntry("cutoffAt", Date.from(secondCutoff)).containsEntry("auditedLedgerSequence", 3L);
     }
 
     @Test
@@ -236,11 +254,16 @@ class WalletBalanceAuditIT {
         mongo.insert(new Document("_id", id).append("currency", "EUR").append("openingBalance", new Decimal128(10))
                 .append("openingSequence", 0L).append("nextCutoff", Date.from(cutoff)).append("availableAt", Date.from(cutoff))
                 .append("blocked", false), "wallet_audit_schedule").block(LIMIT);
+        awaitCutoff(cutoff);
+        return cutoff;
+    }
+
+    private void awaitCutoff(Instant cutoff) {
         Mono.defer(() -> mongo.executeCommand(new Document("hello", 1)))
                 .repeatWhen(completed -> completed.delayElements(Duration.ofMillis(50)))
                 .filter(d -> !d.getDate("localTime").toInstant().isBefore(cutoff)).next().block(LIMIT);
-        return cutoff;
     }
+
     private Instant serverTime() { return mongo.executeCommand(new Document("hello", 1)).block(LIMIT).getDate("localTime").toInstant(); }
     private Document wallet(String id) { return mongo.findById(id, Document.class, "wallets").block(LIMIT); }
     private BigDecimal money(Document d, String field) { return d.get(field, Decimal128.class).bigDecimalValue(); }
