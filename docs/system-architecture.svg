@@ -98,7 +98,7 @@
   <text class="svc-title" x="622" y="478">Balance audit</text>
   <text class="small" x="622" y="496">Cutoff balance vs opening</text>
   <text class="small" x="622" y="512">balance + ledger postings</text>
-  <text class="small" x="622" y="528">Claim wallet period / alert</text>
+  <text class="small" x="622" y="496">Claim wallet period / alert</text>
 
   <!-- Payment simulator -->
   <rect class="box" x="920" y="100" width="450" height="200" rx="12"/>
