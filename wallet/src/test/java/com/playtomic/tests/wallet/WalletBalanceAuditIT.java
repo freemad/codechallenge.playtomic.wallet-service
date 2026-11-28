@@ -65,6 +65,7 @@ class WalletBalanceAuditIT {
         var first = store.claimAlert(now, LIMIT).block(LIMIT);
         var next = store.claimAlert(now.plus(LIMIT), LIMIT).block(LIMIT);
         assertThat(next.id()).isEqualTo(id);
+        assertThat(next.kind()).isEqualTo(WalletAuditMongoOperations.AlertKind.DISCREPANCY);
         assertThat(next.token()).isNotEqualTo(first.token());
         assertThat(store.acknowledge(first).block(LIMIT)).isFalse();
         assertThat(mongo.findById(id, Document.class, alerts).block(LIMIT)).doesNotContainKey("publishedAt");
@@ -121,22 +122,40 @@ class WalletBalanceAuditIT {
         worker.publish().block(LIMIT);
         String key = evidence.getString("_id");
         assertThat(mongo.findById(key, Document.class, "wallet_audit_alert_outbox").block(LIMIT).getDate("publishedAt")).isNotNull();
-        try (var consumer = new KafkaConsumer<String,String>(Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, "audit-it", ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"), new StringDeserializer(), new StringDeserializer())) {
-            consumer.subscribe(List.of(props.getTopic()));
-            long deadline = System.nanoTime() + LIMIT.toNanos();
-            while (System.nanoTime() < deadline) {
-                for (var record : consumer.poll(Duration.ofMillis(250))) {
-                    assertThat(record.key()).isEqualTo(key);
-                    var payload = json.readTree(record.value());
-                    assertThat(payload.propertyNames()).containsExactlyInAnyOrder("eventId", "eventType", "schemaVersion");
-                    assertThat(payload.path("eventId").asString()).isEqualTo(key);
-                    assertThat(payload.path("eventType").asString()).isEqualTo("WalletBalanceDiscrepancy");
-                    return;
-                }
-            }
-            throw new AssertionError("Missing audit alert");
-        }
+        assertKafkaAlert(props.getTopic(), key, "WalletBalanceDiscrepancy");
+    }
+
+    @Test
+    void expiredHistoryBlocksOnlyThatWalletAndQueuesOneOperationalIncident() {
+        String id = "audit-expired", healthy = "audit-after-expiry";
+        seed(id);
+        seed(healthy);
+        Instant cutoff = Instant.parse("2000-01-01T00:00:00Z"); // predates the disposable replica set's oldest snapshot
+        mongo.insert(new Document("_id", id).append("currency", "EUR").append("openingBalance", new Decimal128(10))
+                .append("openingSequence", 0L).append("nextCutoff", Date.from(cutoff)).append("availableAt", Date.from(cutoff))
+                .append("blocked", false), "wallet_audit_schedule").block(LIMIT);
+        Instant healthyCutoff = closePeriod(healthy);
+        var stale = store.claim(Instant.now(), LIMIT).block(LIMIT);
+        assertThat(stale.getId()).isEqualTo(id);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("availableAt", new Date(0)), "wallet_audit_schedule").block(LIMIT);
+        assertThat(audit.audit(stale).block(LIMIT)).isFalse();
+        var worker = new WalletBalanceAuditWorker(audit, store, props, producer, json);
+        worker.calculate().block(LIMIT);
+        worker.calculate().block(LIMIT);
+        var schedule = mongo.findById(id, Document.class, "wallet_audit_schedule").block(LIMIT);
+        assertThat(schedule).containsEntry("blocked", true).containsEntry("blockedReason", "snapshot_too_old")
+                .containsEntry("nextCutoff", Date.from(cutoff)).doesNotContainKey("token");
+        assertThat(wallet(id)).doesNotContainKeys("auditedLedgerSequence", "calculationTimestamp");
+        assertThat(money(wallet(id), "balance")).isEqualByComparingTo("10");
+        assertThat(wallet(healthy).getDate("cutoffAt").toInstant()).isEqualTo(healthyCutoff);
+        var evidence = mongo.find(Query.query(Criteria.where("walletId").is(id)), Document.class, "wallet_balance_audit").single().block(LIMIT);
+        assertThat(evidence).containsEntry("result", "snapshot_too_old").containsEntry("cutoffAt", Date.from(cutoff))
+                .doesNotContainKeys("calculatedBalance", "persistedBalance");
+        String key = evidence.getString("_id");
+        assertThat(mongo.findById(key, Document.class, "wallet_audit_alert_outbox").block(LIMIT)).doesNotContainKey("publishedAt");
+        worker.publish().block(LIMIT);
+        assertThat(mongo.findById(key, Document.class, "wallet_audit_alert_outbox").block(LIMIT).getDate("publishedAt")).isNotNull();
+        assertKafkaAlert(props.getIncidentTopic(), key, "AuditSnapshotExpired");
     }
 
     @Test
@@ -176,6 +195,26 @@ class WalletBalanceAuditIT {
             assertThat(mongo.count(new Query(), "wallet_audit_alert_outbox").block(LIMIT)).isEqualTo(alertsBefore);
         } finally {
             proxyCommand("toxic", "remove", "-n", "slow-replies", "mongo");
+        }
+    }
+
+    private void assertKafkaAlert(String topic, String key, String type) {
+        try (var consumer = new KafkaConsumer<String,String>(Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBootstrapServers(),
+                ConsumerConfig.GROUP_ID_CONFIG, "audit-it-" + key, ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"), new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(topic));
+            long deadline = System.nanoTime() + LIMIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                for (var record : consumer.poll(Duration.ofMillis(250))) {
+                    assertThat(record.key()).isEqualTo(key);
+                    var payload = json.readTree(record.value());
+                    assertThat(payload.propertyNames()).containsExactlyInAnyOrder("eventId", "eventType", "schemaVersion");
+                    assertThat(payload.path("eventId").asString()).isEqualTo(key);
+                    assertThat(payload.path("eventType").asString()).isEqualTo(type);
+                    assertThat(payload.path("schemaVersion").asInt()).isEqualTo(1);
+                    return;
+                }
+            }
+            throw new AssertionError("Missing audit alert on " + topic);
         }
     }
 

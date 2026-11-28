@@ -93,7 +93,9 @@ class WalletWorkerPropsTest {
             "wallet.outbox.claim-lease=20s, wallet.outbox.claim-lease must be longer than send-timeout to allow acknowledgment",
             "wallet.outbox.batch-size=0, wallet.outbox.batch-size must be positive",
             "wallet.outbox.topic=, wallet.outbox.topic must not be blank",
-            "wallet.audit.interval=0s, wallet.audit.interval must be positive"
+            "wallet.audit.interval=0s, wallet.audit.interval must be positive",
+            "wallet.audit.incident-topic=, wallet.audit.incident-topic must not be blank",
+            "wallet.audit.incident-topic=wallet.audit.alerts.v1, wallet audit topics must be distinct"
     })
     void rejectsInvalidSettingsEvenWhenWorkersAreDisabled(String property, String message) {
         runner.withPropertyValues(property).run(context -> {
@@ -116,13 +118,14 @@ class WalletWorkerPropsTest {
             assertThat(env.getProperty("spring.kafka.producer.properties.request.timeout.ms")).isEqualTo("10000");
             assertThat(audit.getBatchSize()).isEqualTo(25);
             assertThat(audit.getTopic()).isEqualTo("wallet.audit.alerts.v1");
-            assertThat(context.getEnvironment().getProperty("spring.kafka.producer.properties.max.block.ms")).isEqualTo("5000");
+            assertThat(audit.getIncidentTopic()).isEqualTo("wallet.audit.incidents.v1");
+            assertThat(env.getProperty("spring.kafka.producer.properties.max.block.ms")).isEqualTo("5000");
         });
     }
 
     @Test
     void bindsAuditAndProducerEnvironmentOverrides() {
-        runner.withPropertyValues("WALLET_AUDIT_BATCH_SIZE=7", "WALLET_AUDIT_TOPIC=test.audit",
+        runner.withPropertyValues("WALLET_AUDIT_BATCH_SIZE=7", "WALLET_AUDIT_TOPIC=test.audit", "WALLET_AUDIT_INCIDENT_TOPIC=test.incidents",
                 "WALLET_AUDIT_ENABLED=true", "WALLET_AUDIT_INTERVAL=3s", "WALLET_AUDIT_LEASE=30s",
                 "WALLET_AUDIT_TIMEOUT=20s", "WALLET_KAFKA_DELIVERY_TIMEOUT_MS=9000",
                 "WALLET_KAFKA_REQUEST_TIMEOUT_MS=6000", "WALLET_KAFKA_MAX_BLOCK_MS=1200").run(context -> {
@@ -133,9 +136,11 @@ class WalletWorkerPropsTest {
             assertThat(audit.getInterval()).isEqualTo(Duration.ofSeconds(3));
             assertThat(audit.getLease()).isEqualTo(Duration.ofSeconds(30));
             assertThat(audit.getTimeout()).isEqualTo(Duration.ofSeconds(20));
+            assertThat(audit.getTopic()).isEqualTo("test.audit");
+            assertThat(audit.getIncidentTopic()).isEqualTo("test.incidents");
             assertThat(env.getProperty("spring.kafka.producer.properties.delivery.timeout.ms")).isEqualTo("9000");
             assertThat(env.getProperty("spring.kafka.producer.properties.request.timeout.ms")).isEqualTo("6000");
-            assertThat(context.getEnvironment().getProperty("spring.kafka.producer.properties.max.block.ms")).isEqualTo("1200");
+            assertThat(env.getProperty("spring.kafka.producer.properties.max.block.ms")).isEqualTo("1200");
         });
     }
 

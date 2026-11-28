@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import static com.playtomic.tests.wallet.observability.WalletLogEvent.AUDIT_DISCREPANCY;
+import static com.playtomic.tests.wallet.observability.WalletLogEvent.AUDIT_SNAPSHOT_EXPIRED;
 
 /** Compares a historical wallet snapshot with the ledger through the same sequence. */
 @Service
@@ -39,7 +40,8 @@ public class WalletBalanceAuditService {
                                     : repository.discrepancy(claim, snapshot, total.balance, continuous, now)).thenReturn(true));
                 })).doOnNext(won -> { if (!matched) AUDIT_DISCREPANCY.fields().log(); }).defaultIfEmpty(false);
             });
-        });
+        }).switchIfEmpty(Mono.defer(() -> transactions.execute(Mono.defer(() -> repository.blockExpiredSnapshot(claim, Instant.now())))
+                .doOnNext(won -> { if (won) AUDIT_SNAPSHOT_EXPIRED.fields().log(); })));
     }
 
     private static final class Total {
