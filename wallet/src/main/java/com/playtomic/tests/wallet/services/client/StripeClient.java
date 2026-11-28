@@ -63,8 +63,10 @@ public class StripeClient {
 
     private boolean supportsFixtureEvidence() {
         var uri = settings.getChargesUri();
-        return "http".equals(uri.getScheme()) && uri.getRawUserInfo() == null && uri.getRawQuery() == null
-                && uri.getRawFragment() == null && ("127.0.0.1".equals(uri.getHost()) || "simulator".equals(uri.getHost()));
+        return "http".equals(uri.getScheme())
+                && uri.getRawUserInfo() == null
+                && uri.getRawQuery() == null
+                && uri.getRawFragment() == null;
     }
 
     /** Queries the recorded charge without repeating the payment. */
