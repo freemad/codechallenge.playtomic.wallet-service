@@ -12,6 +12,9 @@ import reactor.util.retry.Retry;
 
 import java.time.Duration;
 
+import static com.playtomic.tests.common.utils.ExceptionNormalizer.hasErrorCode;
+import static com.playtomic.tests.wallet.enums.WalletErrorCode.RESERVATION_ALREADY_EXISTS;
+
 /** Runs local MongoDB work without translating errors needed for rollback or recovery. */
 @Component
 @RequiredArgsConstructor
@@ -32,6 +35,7 @@ public class WalletMongoTransactions implements IWalletTransactions {
                         .doBeforeRetry(signal -> WalletLogEvent.TRANSACTION_RETRY.fields().addKeyValue("attempt", signal.totalRetries() + 1).log())
                         .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
                 .doOnError(error -> {
+                    if (hasErrorCode(error, RESERVATION_ALREADY_EXISTS)) return;
                     for (Throwable cause = error; cause != null; cause = cause.getCause()) {
                         if (cause instanceof MongoException mongo) {
                             WalletLogEvent.MUTATION_FAILED.fields().addKeyValue("phase", "localTransaction")

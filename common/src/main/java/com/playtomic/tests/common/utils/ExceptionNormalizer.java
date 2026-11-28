@@ -1,5 +1,6 @@
 package com.playtomic.tests.common.utils;
 
+import com.playtomic.tests.common.contracts.exceptions.IErrorCode;
 import com.playtomic.tests.common.enums.CommonErrorCode;
 import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.AccessLevel;
@@ -24,6 +25,11 @@ import java.util.function.Predicate;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ExceptionNormalizer {
+    /** Matches the reported business failure without mistaking a nested cause for the terminal error. */
+    public static boolean hasErrorCode(Throwable error, IErrorCode code) {
+        return error instanceof BusinessException business && code != null && code.equals(business.getErrorCode());
+    }
+
     /**
      * Normalizes an application exception using the default internal-service classification.
      *
