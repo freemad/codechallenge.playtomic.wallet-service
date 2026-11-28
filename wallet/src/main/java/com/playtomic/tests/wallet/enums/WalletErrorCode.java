@@ -17,7 +17,9 @@ public enum WalletErrorCode implements IErrorCode {
     IDEMPOTENCY_CONFLICT(WALLET_ERROR_CODE_PREFIX + 5,
             "Idempotency key already identifies a different operation", "Conflicting replay"),
     BALANCE_UPDATE_NOT_MATCHED(WALLET_ERROR_CODE_PREFIX + 6,
-            "Wallet update did not match its snapshot", "The guarded balance update matched no wallet");
+            "Wallet update did not match its snapshot", "The guarded balance update matched no wallet"),
+    RESERVATION_ALREADY_EXISTS(WALLET_ERROR_CODE_PREFIX + 7,
+            "Operation reservation already exists", "Another insert already reserved this operation ID");
 
     private final int code;
     private final String message;

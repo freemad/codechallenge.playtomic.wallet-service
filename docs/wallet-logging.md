@@ -19,6 +19,8 @@ Each wallet event has `@timestamp`, `level`, `logger_name`, `thread_name`, `mess
 
 Logs are for diagnosis, not a ledger or audit history. Use the existing Micrometer timers for latency and subscription counts; an operation result counter can include replays. Use persisted operations, receipts and the outbox for authoritative state. No external collector or monitoring backend is required by this configuration.
 
+If two callers try to reserve the same operation ID, the loser reads the winner after rollback. That collision does not emit `mutation.failed`; look for `operation.replay` or `operation.conflict` at DEBUG. A duplicate outbox entry during balance application still emits `mutation.failed` at ERROR.
+
 ## Optional destinations
 
 Stdout stays enabled. Append `log-file`, `log-elastic`, or both to the existing `SPRING_PROFILES_ACTIVE` list (for example, `local-top-up,log-file,log-elastic`). Neither optional destination is initialized by default. Both receive the same Logstash JSON and levels as stdout.

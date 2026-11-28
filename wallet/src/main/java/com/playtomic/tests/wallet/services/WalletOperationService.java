@@ -29,6 +29,7 @@ import java.util.Optional;
 import org.bson.types.Decimal128;
 import com.playtomic.tests.wallet.enums.WalletErrorCode;
 
+import static com.playtomic.tests.common.utils.ExceptionNormalizer.hasErrorCode;
 import static com.playtomic.tests.common.utils.ExceptionNormalizer.normalize;
 import static com.playtomic.tests.wallet.enums.WalletErrorCode.BALANCE_UPDATE_NOT_MATCHED;
 import static com.playtomic.tests.wallet.enums.WalletOperationStatus.*;
@@ -78,7 +79,8 @@ public class WalletOperationService {
                     .thenReturn(operation)));
         }
         return WalletOutcome.optional(operationEntityService.ensureCapacityIndex()
-                .then(insert.onErrorResume(walletTransactions::isDuplicateKey, ignored -> Mono.empty())));
+                .then(insert.onErrorResume(error -> hasErrorCode(error, WalletErrorCode.RESERVATION_ALREADY_EXISTS),
+                        ignored -> Mono.empty())));
     }
 
     /** Records the provider outcome for an operation in its expected payment state. */
