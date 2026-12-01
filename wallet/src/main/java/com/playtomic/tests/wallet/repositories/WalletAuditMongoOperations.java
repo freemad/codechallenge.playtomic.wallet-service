@@ -1,10 +1,14 @@
 package com.playtomic.tests.wallet.repositories;
 
 import com.mongodb.MongoCommandException;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.common.utils.UuidV7Generator;
 import com.playtomic.tests.wallet.entities.WalletAuditScheduleEntity;
 import com.playtomic.tests.wallet.entities.WalletEntity;
-import com.playtomic.tests.wallet.entities.WalletPostingEntity;
+import com.playtomic.tests.wallet.entities.WalletLedgerEntity;
+import com.playtomic.tests.wallet.enums.WalletAuditAlertType;
+import com.playtomic.tests.wallet.models.AuditAlertClaim;
 import lombok.RequiredArgsConstructor;
 import org.bson.BsonTimestamp;
 import org.bson.Document;
@@ -42,18 +46,32 @@ public class WalletAuditMongoOperations {
      * Ensures the indexes used to claim cutoff audits and discrepancy alerts.
      */
     public Mono<String> indexes() {
-        return mongo.indexOps(WalletPostingEntity.class).createIndex(new Index().on("walletId", ASC).on("sequence", ASC).unique())
-                .then(mongo.indexOps(WalletAuditScheduleEntity.class).createIndex(new Index().on("blocked", ASC).on("nextCutoff", ASC)))
-                .then(mongo.indexOps(ALERTS).createIndex(new Index().on("publishedAt", ASC).on("availableAt", ASC)));
+        return mongo.indexOps(WalletLedgerEntity.class)
+                .createIndex(new Index()
+                        .on("walletId", ASC)
+                        .on("sequence", ASC).unique())
+                .then(mongo.indexOps(WalletAuditScheduleEntity.class)
+                        .createIndex(new Index()
+                                .on("blocked", ASC)
+                                .on("nextCutoff", ASC)))
+                .then(mongo.indexOps(ALERTS)
+                        .createIndex(new Index()
+                                .on("publishedAt", ASC)
+                                .on("availableAt", ASC)));
     }
 
     /**
      * Leases one due, unblocked audit period.
      */
     public Mono<WalletAuditScheduleEntity> claim(Instant now, Duration lease) {
-        var query = Query.query(Criteria.where("blocked").is(false).and("nextCutoff").lte(now).and("availableAt").lte(now))
+        var query = Query.query(Criteria.where("blocked").is(false)
+                        .and("nextCutoff").lte(now)
+                        .and("availableAt").lte(now))
                 .with(Sort.by("nextCutoff", "id"));
-        return mongo.findAndModify(query, claimUpdate(now, lease), FindAndModifyOptions.options().returnNew(true), WalletAuditScheduleEntity.class);
+        return mongo.findAndModify(query,
+                claimUpdate(now, lease),
+                FindAndModifyOptions.options().returnNew(true),
+                WalletAuditScheduleEntity.class);
     }
 
     /**
@@ -61,31 +79,45 @@ public class WalletAuditMongoOperations {
      */
     public Mono<WalletEntity> atCutoff(WalletAuditScheduleEntity claim) {
         var timestamp = new BsonTimestamp(Math.toIntExact(claim.getNextCutoff().getEpochSecond() - 1), -1);
-        var command = new Document("find", "wallets").append("filter", new Document("_id", claim.getId()))
-                .append("limit", 1).append("singleBatch", true).append("maxTimeMS", 15000)
-                .append("readConcern", new Document("level", "snapshot").append("atClusterTime", timestamp));
-        return mongo.executeCommand(command).onErrorResume(WalletAuditMongoOperations::snapshotExpired, e -> Mono.empty()).map(result -> {
-            var batch = result.get("cursor", Document.class).getList("firstBatch", Document.class);
-            if (batch.isEmpty()) throw new IllegalStateException("Missing cut-off wallet snapshot");
-            return mongo.getConverter().read(WalletEntity.class, batch.getFirst());
-        });
+        var command = new Document("find", "wallets")
+                .append("filter", new Document("_id", claim.getId()))
+                .append("limit", 1)
+                .append("singleBatch", true)
+                .append("maxTimeMS", 15000)
+                .append("readConcern", new Document("level", "snapshot")
+                        .append("atClusterTime", timestamp));
+        return mongo.executeCommand(command)
+                .onErrorResume(WalletAuditMongoOperations::snapshotExpired,
+                        e -> Mono.empty()).handle((result, sink) -> {
+                    var batch = result.get("cursor", Document.class)
+                            .getList("firstBatch", Document.class);
+                    if (batch.isEmpty()) {
+                        sink.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Missing cut-off wallet snapshot"));
+                        return;
+                    }
+                    sink.next(mongo.getConverter().read(WalletEntity.class, batch.getFirst()));
+                });
     }
 
     /**
      * Streams postings in the interval (after, through] for this wallet.
      */
-    public Flux<WalletPostingEntity> postings(String walletId, long after, long through) {
-        return mongo.find(Query.query(Criteria.where("walletId").is(walletId).and("sequence")
-                .gt(after).lte(through)).with(Sort.by("sequence")), WalletPostingEntity.class);
+    public Flux<WalletLedgerEntity> postings(String walletId, long after, long through) {
+        return mongo.find(Query.query(Criteria.where("walletId").is(walletId)
+                        .and("sequence").gt(after).lte(through))
+                .with(Sort.by("sequence")), WalletLedgerEntity.class);
     }
 
     /**
      * First write of the result transaction. A stale or replaced claim cannot produce any side effect.
      */
     public Mono<Boolean> fence(WalletAuditScheduleEntity claim, boolean matched, long sequence, BigDecimal balance, Instant now) {
-        var next = new Update().unset("token").set("blocked", !matched).set("availableAt", now);
+        var next = new Update().unset("token")
+                .set("blocked", !matched)
+                .set("availableAt", now);
         if (matched) next.set("nextCutoff", claim.getNextCutoff().plus(Duration.ofDays(1)))
-                .set("verifiedBalance", new Decimal128(balance)).set("verifiedSequence", sequence);
+                .set("verifiedBalance", new Decimal128(balance))
+                .set("verifiedSequence", sequence);
         return applyFence(claim, next, now);
     }
 
@@ -93,12 +125,21 @@ public class WalletAuditMongoOperations {
      * Called inside the result transaction. Only the claim winner can queue an incident.
      */
     public Mono<Boolean> blockExpiredSnapshot(WalletAuditScheduleEntity claim, Instant now) {
-        var update = new Update().unset("token").set("blocked", true).set("blockedReason", EXPIRED_REASON).set("availableAt", now);
-        return applyFence(claim, update, now).filter(Boolean::booleanValue).flatMap(won -> {
-            var evidence = new Document("_id", UuidV7Generator.generate().toString()).append("walletId", claim.getId())
-                    .append("cutoffAt", Date.from(claim.getNextCutoff())).append("detectedAt", Date.from(now)).append("result", EXPIRED_REASON);
-            return enqueue(evidence, AlertKind.SNAPSHOT_EXPIRED, now).thenReturn(true);
-        }).defaultIfEmpty(false);
+        var update = new Update().unset("token")
+                .set("blocked", true)
+                .set("blockedReason", EXPIRED_REASON)
+                .set("availableAt", now);
+        return applyFence(claim, update, now)
+                .filter(Boolean::booleanValue)
+                .flatMap(won -> {
+                    var evidence = new Document("_id", UuidV7Generator.generate().toString())
+                            .append("walletId", claim.getId())
+                            .append("cutoffAt", Date.from(claim.getNextCutoff()))
+                            .append("detectedAt", Date.from(now))
+                            .append("result", EXPIRED_REASON);
+                    return enqueue(evidence, WalletAuditAlertType.SNAPSHOT_EXPIRED, now).thenReturn(true);
+                })
+                .defaultIfEmpty(false);
     }
 
     /**
@@ -106,9 +147,13 @@ public class WalletAuditMongoOperations {
      */
     public Mono<Void> checkpoint(WalletAuditScheduleEntity claim, long sequence, BigDecimal balance, Instant now) {
         return mongo.updateFirst(Query.query(Criteria.where("id").is(claim.getId())), new Update()
-                        .set("auditedLedgerSequence", sequence).set("calculatedBalance", new Decimal128(balance))
-                        .set("calculationTimestamp", now).set("cutoffAt", claim.getNextCutoff()), WalletEntity.class)
-                .flatMap(r -> r.getMatchedCount() == 1 ? Mono.empty() : Mono.error(new IllegalStateException("Missing audit wallet")));
+                        .set("auditedLedgerSequence", sequence)
+                        .set("calculatedBalance", new Decimal128(balance))
+                        .set("calculationTimestamp", now)
+                        .set("cutoffAt", claim.getNextCutoff()), WalletEntity.class)
+                .flatMap(r -> r.getMatchedCount() == 1
+                        ? Mono.empty()
+                        : Mono.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Missing audit wallet")));
     }
 
     /**
@@ -116,72 +161,71 @@ public class WalletAuditMongoOperations {
      */
     public Mono<Void> discrepancy(WalletAuditScheduleEntity claim, WalletEntity snapshot, BigDecimal calculated, boolean continuous, Instant now) {
         var eventId = UuidV7Generator.generate().toString();
-        var evidence = new Document("_id", eventId).append("walletId", claim.getId()).append("currency", claim.getCurrency())
-                .append("persistedCurrency", snapshot.getCurrency()).append("cutoffAt", Date.from(claim.getNextCutoff()))
-                .append("calculationTimestamp", Date.from(now)).append("ledgerSequence", snapshot.getLedgerSequence())
-                .append("persistedBalance", new Decimal128(snapshot.getBalance())).append("calculatedBalance", new Decimal128(calculated))
+        var evidence = new Document("_id", eventId)
+                .append("walletId", claim.getId())
+                .append("currency", claim.getCurrency())
+                .append("persistedCurrency", snapshot.getCurrency())
+                .append("cutoffAt", Date.from(claim.getNextCutoff()))
+                .append("calculationTimestamp", Date.from(now))
+                .append("ledgerSequence", snapshot.getLedgerSequence())
+                .append("persistedBalance", new Decimal128(snapshot.getBalance()))
+                .append("calculatedBalance", new Decimal128(calculated))
                 .append("continuous", continuous).append("result", "balance_discrepancy");
-        return enqueue(evidence, AlertKind.DISCREPANCY, now);
-    }
-
-    public enum AlertKind {
-        DISCREPANCY("WalletBalanceDiscrepancy"), SNAPSHOT_EXPIRED("AuditSnapshotExpired");
-        public final String eventType;
-
-        AlertKind(String eventType) {
-            this.eventType = eventType;
-        }
-
-        static AlertKind fromRow(Document row) {
-            if (!row.containsKey("eventType")) return DISCREPANCY; // legacy outbox row
-            for (var kind : values()) if (kind.eventType.equals(row.getString("eventType"))) return kind;
-            throw new IllegalStateException("Unknown audit alert type");
-        }
-    }
-
-    /**
-     * Identity, ownership fence and routing information for an audit notification.
-     */
-    public record AlertClaim(String id, String token, AlertKind kind) {
+        return enqueue(evidence, WalletAuditAlertType.DISCREPANCY, now);
     }
 
     /**
      * Leases an unpublished discrepancy alert for delivery.
      */
-    public Mono<AlertClaim> claimAlert(Instant now, Duration lease) {
-        return mongo.findAndModify(Query.query(Criteria.where("publishedAt").isNull().and("availableAt").lte(now))
-                        .with(Sort.by("availableAt")), claimUpdate(now, lease), FindAndModifyOptions.options().returnNew(true), Document.class, ALERTS)
-                .map(row -> new AlertClaim(row.getString("_id"), row.getString("token"), AlertKind.fromRow(row)));
+    public Mono<AuditAlertClaim> claimAlert(Instant now, Duration lease) {
+        return mongo.findAndModify(Query.query(Criteria.where("publishedAt").isNull()
+                                        .and("availableAt").lte(now))
+                                .with(Sort.by("availableAt")), claimUpdate(now, lease),
+                        FindAndModifyOptions.options().returnNew(true), Document.class, ALERTS)
+                .map(row -> new AuditAlertClaim(row.getString("_id"),
+                        row.getString("token"), WalletAuditAlertType.fromRow(row)));
     }
 
     /**
      * Returns false when a replacement owner or earlier acknowledgment invalidated the claim.
      */
-    public Mono<Boolean> acknowledge(AlertClaim claim) {
-        return mongo.updateFirst(Query.query(Criteria.where("_id").is(claim.id()).and("token").is(claim.token())),
-                new Update().currentDate("publishedAt").unset("token"), ALERTS).map(result -> result.getModifiedCount() == 1);
+    public Mono<Boolean> acknowledge(AuditAlertClaim claim) {
+        return mongo.updateFirst(Query.query(Criteria.where("_id").is(claim.id())
+                                .and("token").is(claim.token())),
+                        new Update().currentDate("publishedAt")
+                                .unset("token"), ALERTS)
+                .map(result -> result.getModifiedCount() == 1);
     }
 
     private static boolean snapshotExpired(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof MongoCommandException command && SNAPSHOT_TOO_OLD.equals(command.getErrorCodeName()))
+            if (cause instanceof MongoCommandException command
+                    && SNAPSHOT_TOO_OLD.equals(command.getErrorCodeName()))
                 return true;
         }
         return false;
     }
 
     private Mono<Boolean> applyFence(WalletAuditScheduleEntity claim, Update update, Instant now) {
-        var criteria = Criteria.where("id").is(claim.getId()).and("token").is(claim.getToken())
-                .and("nextCutoff").is(claim.getNextCutoff()).and("availableAt").gt(now);
-        return mongo.updateFirst(Query.query(criteria), update, WalletAuditScheduleEntity.class).map(r -> r.getModifiedCount() == 1);
+        var criteria = Criteria.where("id").is(claim.getId())
+                .and("token").is(claim.getToken())
+                .and("nextCutoff").is(claim.getNextCutoff())
+                .and("availableAt").gt(now);
+        return mongo.updateFirst(Query.query(criteria), update, WalletAuditScheduleEntity.class)
+                .map(r -> r.getModifiedCount() == 1);
     }
 
-    private Mono<Void> enqueue(Document evidence, AlertKind kind, Instant now) {
-        var alert = new Document("_id", evidence.getString("_id")).append("eventType", kind.eventType).append("availableAt", Date.from(now));
-        return mongo.insert(evidence, "wallet_balance_audit").then(mongo.insert(alert, ALERTS)).then();
+    private Mono<Void> enqueue(Document evidence, WalletAuditAlertType kind, Instant now) {
+        var alert = new Document("_id", evidence.getString("_id"))
+                .append("eventType", kind.eventType)
+                .append("availableAt", Date.from(now));
+        return mongo.insert(evidence, "wallet_balance_audit")
+                .then(mongo.insert(alert, ALERTS))
+                .then();
     }
 
     private static Update claimUpdate(Instant now, Duration lease) {
-        return new Update().set("availableAt", Date.from(now.plus(lease))).set("token", UuidV7Generator.generate().toString());
+        return new Update().set("availableAt", Date.from(now.plus(lease)))
+                .set("token", UuidV7Generator.generate().toString());
     }
 }

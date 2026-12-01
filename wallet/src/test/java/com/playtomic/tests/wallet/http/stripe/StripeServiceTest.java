@@ -181,6 +181,7 @@ class StripeServiceTest {
         StripeAdapter adapter = startProvider(response -> response.status(204).send().then());
 
         StepVerifier.create(adapter.refund(new PaymentRefundModel("payment/1")))
+                .expectNext(new PaymentRefundModel("payment/1"))
                 .expectComplete()
                 .verify(TEST_TIMEOUT);
 

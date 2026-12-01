@@ -2,7 +2,7 @@ package com.playtomic.tests.wallet.services;
 
 import com.playtomic.tests.wallet.models.CardChargeModel;
 import com.playtomic.tests.wallet.models.PaymentReceiptModel;
-import com.playtomic.tests.wallet.services.WalletTopUpProviders.TopUpChargeStrategy;
+import com.playtomic.tests.wallet.services.adapter.IPaymentProviderAdapter;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -14,9 +14,9 @@ import static org.mockito.Mockito.*;
 
 class WalletTopUpProvidersTest {
     @Test
-    void dispatchesOnlyToTheRequestedStrategy() {
-        var first = mock(TopUpChargeStrategy.class);
-        var second = mock(TopUpChargeStrategy.class);
+    void dispatchesOnlyToTheRequestedAdapter() {
+        var first = mock(IPaymentProviderAdapter.class);
+        var second = mock(IPaymentProviderAdapter.class);
         var providers = new WalletTopUpProviders(Map.of("first", first, "second", second));
         var request = new CardChargeModel("fixture-card", BigDecimal.ONE);
         var receipt = new PaymentReceiptModel("second-receipt");
@@ -29,4 +29,3 @@ class WalletTopUpProvidersTest {
         verifyNoInteractions(first);
     }
 }
-

@@ -1,6 +1,8 @@
 package com.playtomic.tests.wallet.models;
 
 import com.playtomic.tests.common.contracts.models.IModel;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.NonNull;
 import lombok.Value;
 import lombok.experimental.Accessors;
@@ -24,10 +26,10 @@ public class WalletModel implements IModel {
     /** Creates a wallet model with the given identity, balance and currency. */
     public WalletModel(String id, @NonNull BigDecimal balance, String currency) {
         if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("Wallet ID is required");
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "Wallet ID is required");
         }
         if (currency == null || currency.isBlank()) {
-            throw new IllegalArgumentException("Wallet currency is required");
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "Wallet currency is required");
         }
         this.id = id;
         this.balance = balance;

@@ -25,7 +25,7 @@ public class StripeService {
 
     /** Requests a refund for a provider payment, not a return of a wallet purchase. */
     public Mono<Void> refund(String paymentId) {
-        return Mono.defer(() -> adapter.refund(new PaymentRefundModel(paymentId)))
+        return Mono.defer(() -> adapter.refund(new PaymentRefundModel(paymentId))).then()
                 .onErrorMap(ExceptionNormalizer::normalize);
     }
 }

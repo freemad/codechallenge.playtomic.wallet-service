@@ -15,11 +15,12 @@ import static java.util.Objects.requireNonNull;
 /** Translates wallet payment models into Stripe client calls and maps charge receipts back. */
 @Service
 @RequiredArgsConstructor
-public final class StripeAdapter {
+public final class StripeAdapter implements IPaymentProviderAdapter {
     private final StripeClient client;
     private final StripePaymentMapper mapper;
 
     /** Converts the charge model to the Stripe request and maps an accepted receipt back to the wallet. */
+    @Override
     public Mono<PaymentReceiptModel> charge(CardChargeModel model) {
         return Mono.defer(() -> client.charge(mapper.toDto(requireNonNull(model, "Charge is required"))))
                 .map(mapper::toModel)
@@ -27,9 +28,9 @@ public final class StripeAdapter {
     }
 
     /** Requests a refund for a provider payment, not a return of a wallet purchase. */
-    public Mono<Void> refund(PaymentRefundModel model) {
-        return Mono.defer(() -> client.refund(mapper.toDto(requireNonNull(model, "Refund is required"))))
+    @Override
+    public Mono<PaymentRefundModel> refund(PaymentRefundModel model) {
+        return Mono.defer(() -> client.refund(mapper.toDto(requireNonNull(model, "Refund is required"))).thenReturn(model))
                 .onErrorMap(ExceptionNormalizer::normalize);
     }
 }
-

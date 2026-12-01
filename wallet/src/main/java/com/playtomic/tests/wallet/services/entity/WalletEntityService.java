@@ -1,7 +1,9 @@
 package com.playtomic.tests.wallet.services.entity;
 
+import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.wallet.contracts.IWalletEntityService;
 import com.playtomic.tests.wallet.entities.WalletEntity;
+import com.playtomic.tests.wallet.enums.WalletErrorCode;
 import com.playtomic.tests.wallet.mappers.WalletEntityMapper;
 import com.playtomic.tests.wallet.models.WalletModel;
 import com.playtomic.tests.wallet.repositories.IWalletBalanceMongoOperations;
@@ -29,9 +31,10 @@ public class WalletEntityService implements IWalletEntityService<WalletModel, Wa
 
     /** Takes the admission fence and reads the wallet in the caller's transaction. */
     public Mono<WalletModel> fenceAdmission(String id, String currency) {
-        return repository.fenceAdmission(id, currency).filter(count -> count == 1L)
+        return repository.fenceAdmission(id, currency)
+                .filter(count -> count == 1L)
                 .flatMap(ignored -> findById(id))
-                .switchIfEmpty(Mono.error(() -> new com.playtomic.tests.wallet.exceptions.WalletNotFoundException()));
+                .switchIfEmpty(Mono.error(() -> new BusinessException(WalletErrorCode.WALLET_NOT_FOUND)));
     }
 
     /** A guard miss is empty; a present document must map or fail the transaction. */

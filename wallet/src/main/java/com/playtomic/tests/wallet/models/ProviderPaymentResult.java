@@ -1,5 +1,7 @@
 package com.playtomic.tests.wallet.models;
 
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Value;
@@ -15,7 +17,7 @@ public class ProviderPaymentResult {
     /** Creates an approved result with a nonblank provider receipt identifier. */
     public static ProviderPaymentResult approved(String receiptId) {
         if (receiptId == null || receiptId.isBlank()) {
-            throw new IllegalArgumentException("An approved payment requires a provider receipt ID");
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "An approved payment requires a provider receipt ID");
         }
         return new ProviderPaymentResult(Optional.of(receiptId));
     }

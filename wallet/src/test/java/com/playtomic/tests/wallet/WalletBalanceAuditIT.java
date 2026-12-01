@@ -1,6 +1,7 @@
 package com.playtomic.tests.wallet;
 
 import com.playtomic.tests.wallet.configs.WalletAuditProps;
+import com.playtomic.tests.wallet.enums.WalletAuditAlertType;
 import com.playtomic.tests.wallet.jobs.WalletBalanceAuditWorker;
 import com.playtomic.tests.wallet.models.PaymentReceiptModel;
 import com.playtomic.tests.wallet.repositories.WalletAuditMongoOperations;
@@ -65,7 +66,7 @@ class WalletBalanceAuditIT {
         var first = store.claimAlert(now, LIMIT).block(LIMIT);
         var next = store.claimAlert(now.plus(LIMIT), LIMIT).block(LIMIT);
         assertThat(next.id()).isEqualTo(id);
-        assertThat(next.kind()).isEqualTo(WalletAuditMongoOperations.AlertKind.DISCREPANCY);
+        assertThat(next.alertType()).isEqualTo(WalletAuditAlertType.DISCREPANCY);
         assertThat(next.token()).isNotEqualTo(first.token());
         assertThat(store.acknowledge(first).block(LIMIT)).isFalse();
         assertThat(mongo.findById(id, Document.class, alerts).block(LIMIT)).doesNotContainKey("publishedAt");

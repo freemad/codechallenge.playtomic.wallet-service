@@ -54,11 +54,11 @@ public class WalletBalanceAuditWorker {
     public Mono<Void> publish() {
         return batch(() -> store.claimAlert(Instant.now(), props.getLease()).flatMap(row -> {
             String id = row.id();
-            String topic = switch (row.kind()) {
+            String topic = switch (row.alertType()) {
                 case SNAPSHOT_EXPIRED -> props.getIncidentTopic();
                 case DISCREPANCY -> props.getTopic();
             };
-            String payload = json.writeValueAsString(Map.of("eventId", id, "eventType", row.kind().eventType, "schemaVersion", 1));
+            String payload = json.writeValueAsString(Map.of("eventId", id, "eventType", row.alertType().eventType, "schemaVersion", 1));
             return Mono.fromFuture(() -> kafka.send(topic, id, payload), true).subscribeOn(Schedulers.boundedElastic())
                     .then(Mono.defer(() -> store.acknowledge(row))).doOnNext(owned -> {
                         if (!owned) WalletLogEvent.AUDIT_ALERT_FAILED.fields().addKeyValue("reason", "lost_lease").log();
@@ -67,8 +67,11 @@ public class WalletBalanceAuditWorker {
     }
 
     private Mono<Void> batch(Supplier<Mono<Boolean>> work, WalletLogEvent failed) {
-        return ready.thenMany(Flux.range(0, props.getBatchSize()).concatMap(i -> Mono.defer(work).timeout(props.getTimeout()))
-                        .takeUntil(done -> !done)).then().onErrorMap(ExceptionNormalizer::normalize)
+        return ready.thenMany(Flux.range(0, props.getBatchSize())
+                        .concatMap(i -> Mono.defer(work).timeout(props.getTimeout()))
+                        .takeUntil(done -> !done))
+                .then()
+                .onErrorMap(ExceptionNormalizer::normalize)
                 .onErrorResume(BusinessException.class, e -> {
                     if (ExceptionNormalizer.mustPropagate(e)) return Mono.error(e);
                     failed.fields().addKeyValue("errorCode", e.getErrorCode().getCode()).log();

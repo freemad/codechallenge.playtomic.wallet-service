@@ -32,7 +32,7 @@ MongoDB is authoritative for wallet balances and recorded operations; only the p
 | --- | --- |
 | `WalletControllerV1` → lookup or mutation service | Validate HTTP input, invoke the use case, map the domain outcome to a v1 envelope and status. Lookup is read-only; it never reserves an operation or calls Stripe. |
 | `WalletMutationService` → `WalletOperationService` | Coordinate idempotency, provider admission, receipt recording and local settlement. The business service chooses what must commit together. |
-| `WalletTopUpProviders` → `StripeAdapter` → `StripeClient` | Dispatch one charge through the requested, explicitly registered `TopUpChargeStrategy`. Only Stripe is registered when enabled. Configuring a PayPal or Redsys client does not enable a charge strategy. There is no retry or fallback to another provider. |
+| `WalletTopUpProviders` → `StripeAdapter` → `StripeClient` | Dispatch one charge through the explicitly registered `IPaymentProviderAdapter`. All three adapters implement charge and refund, but only Stripe is eligible for top-ups when enabled. There is no retry or fallback. |
 | Entity services → repositories / `WalletMongoTransactions` | Map persistence entities to business models, enforce guarded mutations, and execute bounded local transactions. No JVM lock is relied on for cross-instance correctness. |
 | Reconciliation, event relay and balance auditor | Opt-in background work. A lease token or claim token prevents an expired worker from committing or acknowledging work on behalf of its replacement. |
 

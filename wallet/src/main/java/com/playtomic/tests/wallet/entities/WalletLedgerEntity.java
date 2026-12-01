@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 /** Insert-only; the primary key makes each wallet/sequence unique even before index initialization. */
 @Value
 @Document("wallet_ledger")
-public class WalletPostingEntity {
+public class WalletLedgerEntity {
     @MongoId String id;
     String walletId;
     long sequence;

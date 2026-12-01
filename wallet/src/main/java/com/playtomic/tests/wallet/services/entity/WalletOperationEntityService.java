@@ -57,8 +57,10 @@ public class WalletOperationEntityService implements IWalletEntityService<Wallet
     /** Exposes unsettled credit amounts. */
     public Flux<BigDecimal> unsettledCredits(String walletId) {
         return repository.findByWalletIdAndTypeAndStatusIn(walletId, WalletOperationMongoType.TOP_UP,
-                List.of(WalletOperationMongoStatus.PENDING, WalletOperationMongoStatus.REVIEW_REQUIRED,
-                        WalletOperationMongoStatus.RECEIPT_RECORDED)).map(WalletOperationEntity::getAmount);
+                List.of(WalletOperationMongoStatus.PENDING,
+                        WalletOperationMongoStatus.REVIEW_REQUIRED,
+                        WalletOperationMongoStatus.RECEIPT_RECORDED))
+                .map(WalletOperationEntity::getAmount);
     }
 
     /** Attempts to reserve a new operation without overwriting another caller's reservation. */

@@ -3,6 +3,8 @@ package com.playtomic.tests.wallet.mappers;
 import com.playtomic.tests.common.contracts.mappers.IEntityToModelMapper;
 import com.playtomic.tests.common.contracts.models.IEntity;
 import com.playtomic.tests.common.contracts.models.IModel;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.wallet.entities.WalletEntity;
 import com.playtomic.tests.wallet.entities.WalletJobLeaseEntity;
 import com.playtomic.tests.wallet.entities.WalletOperationEntity;
@@ -103,7 +105,8 @@ class WalletEntityMapperTest {
     void reportsInvalidStoredDataOnSubscription() {
         var conversion = mapper.toMonoModel(new WalletEntity(" ", BigDecimal.ZERO, "EUR"));
 
-        StepVerifier.create(conversion).expectError(IllegalArgumentException.class).verify(DEADLINE);
+        StepVerifier.create(conversion).expectErrorMatches(error -> error instanceof BusinessException failure
+                && failure.getErrorCode() == CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION).verify(DEADLINE);
     }
 
     @Test

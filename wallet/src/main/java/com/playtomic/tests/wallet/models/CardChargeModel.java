@@ -1,6 +1,8 @@
 package com.playtomic.tests.wallet.models;
 
 import com.playtomic.tests.common.contracts.models.IModel;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.ToString;
 import lombok.Value;
 
@@ -19,8 +21,11 @@ public class CardChargeModel implements IModel {
 
     /** Pairs the supplied card number with the amount to charge. */
     public CardChargeModel(String creditCardNumber, BigDecimal amount) {
-        if (creditCardNumber == null || creditCardNumber.isBlank() || amount == null || amount.signum() <= 0) {
-            throw new IllegalArgumentException("A card number and positive charge amount are required");
+        if (creditCardNumber == null
+                || creditCardNumber.isBlank()
+                || amount == null
+                || amount.signum() <= 0) {
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "A card number and positive charge amount are required");
         }
         this.creditCardNumber = creditCardNumber;
         this.amount = amount;

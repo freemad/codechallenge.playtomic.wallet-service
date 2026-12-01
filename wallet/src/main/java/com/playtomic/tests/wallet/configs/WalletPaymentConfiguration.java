@@ -51,7 +51,7 @@ class WalletPaymentConfiguration {
         if (!provider.isTopUpEnabled() || (local && !approvedLocalTarget)) {
             return new WalletTopUpProviders(Map.of());
         }
-        return new WalletTopUpProviders(Map.of(STRIPE, stripe::charge));
+        return new WalletTopUpProviders(Map.of(STRIPE, stripe));
     }
 
     @Bean

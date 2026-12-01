@@ -22,6 +22,7 @@ public class WalletMutationException extends BusinessException {
 
     /** Distinguishes failure conditions during wallet mutation. */
     public enum Reason {
+        WALLET_NOT_FOUND(WalletErrorCode.WALLET_NOT_FOUND),
         INVALID_REQUEST(WalletErrorCode.INVALID_REQUEST),
         CURRENCY_MISMATCH(WalletErrorCode.CURRENCY_MISMATCH),
         IDEMPOTENCY_CONFLICT(WalletErrorCode.IDEMPOTENCY_CONFLICT);

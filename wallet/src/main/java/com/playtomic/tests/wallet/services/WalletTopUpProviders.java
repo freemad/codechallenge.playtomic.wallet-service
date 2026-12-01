@@ -2,6 +2,7 @@ package com.playtomic.tests.wallet.services;
 
 import com.playtomic.tests.wallet.models.CardChargeModel;
 import com.playtomic.tests.wallet.models.PaymentReceiptModel;
+import com.playtomic.tests.wallet.services.adapter.IPaymentProviderAdapter;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
@@ -9,16 +10,10 @@ import java.util.Map;
 
 /** Providers enabled for fresh wallet top-ups, not a live health probe. */
 public final class WalletTopUpProviders {
-    /** A single charge attempt through an explicitly enabled top-up provider. */
-    @FunctionalInterface
-    public interface TopUpChargeStrategy {
-        Mono<PaymentReceiptModel> charge(CardChargeModel request);
-    }
-
-    private final Map<String, TopUpChargeStrategy> providers;
+    private final Map<String, IPaymentProviderAdapter> providers;
 
     /** Registers the adapters available for top-up dispatch. */
-    public WalletTopUpProviders(Map<String, TopUpChargeStrategy> providers) {
+    public WalletTopUpProviders(Map<String, IPaymentProviderAdapter> providers) {
         this.providers = Map.copyOf(providers);
     }
 

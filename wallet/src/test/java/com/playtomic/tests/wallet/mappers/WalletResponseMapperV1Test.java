@@ -1,6 +1,8 @@
 package com.playtomic.tests.wallet.mappers;
 
 import com.playtomic.tests.common.contracts.mappers.IModelToDtoMapper;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.wallet.dtos.WalletResponseDtoV1;
 import com.playtomic.tests.wallet.models.WalletModel;
 import org.junit.jupiter.api.Test;
@@ -35,9 +37,9 @@ class WalletResponseMapperV1Test {
         var dto = new WalletResponseDtoV1(" ", BigDecimal.ONE, "EUR");
 
         StepVerifier.create(mapper.toModelMono(dto))
-                .expectErrorMatches(error -> error instanceof IllegalArgumentException
-                        && "Wallet ID is required".equals(error.getMessage()))
+                .expectErrorMatches(error -> error instanceof BusinessException failure
+                        && failure.getErrorCode() == CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION
+                        && "Wallet ID is required".equals(failure.getAdditionalInfo()))
                 .verify();
     }
 }
-

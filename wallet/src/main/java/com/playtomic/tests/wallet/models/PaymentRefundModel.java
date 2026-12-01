@@ -1,6 +1,8 @@
 package com.playtomic.tests.wallet.models;
 
 import com.playtomic.tests.common.contracts.models.IModel;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.Value;
 
 import java.io.Serial;
@@ -16,7 +18,7 @@ public class PaymentRefundModel implements IModel {
     /** Identifies the original payment to refund. */
     public PaymentRefundModel(String paymentId) {
         if (paymentId == null || paymentId.isBlank()) {
-            throw new IllegalArgumentException("Provider payment ID is required");
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "Provider payment ID is required");
         }
         this.paymentId = paymentId;
     }

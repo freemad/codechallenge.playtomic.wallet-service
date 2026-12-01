@@ -1,6 +1,8 @@
 package com.playtomic.tests.wallet.models;
 
 import com.playtomic.tests.common.contracts.models.IModel;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import lombok.Value;
 
 import java.io.Serial;
@@ -16,7 +18,7 @@ public class PaymentReceiptModel implements IModel {
     /** Identifies the receipt returned for an accepted charge. */
     public PaymentReceiptModel(String id) {
         if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("Provider payment ID is required");
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "Provider payment ID is required");
         }
         this.id = id;
     }

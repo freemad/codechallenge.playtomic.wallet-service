@@ -1,5 +1,6 @@
 package com.playtomic.tests.wallet.repositories;
 
+import com.playtomic.tests.common.utils.ExceptionNormalizer;
 import com.playtomic.tests.wallet.constants.WalletWorkerParam;
 import com.playtomic.tests.wallet.entities.WalletOperationEntity;
 import com.playtomic.tests.wallet.enums.WalletOperationMongoStatus;
@@ -32,9 +33,11 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
 
     WalletOperationMongoOperations(ReactiveMongoOperations mongo) {
         this.mongo = mongo;
-        this.capacityIndex = WalletWorkerParam.cacheSuccessfulIndex(Mono.defer(() -> mongo.indexOps(WalletOperationEntity.class)
-                .createIndex(new Index().on(WALLET_ID, ASC).on(TYPE, ASC).on(STATUS, ASC))
-                .switchIfEmpty(Mono.error(() -> new IllegalStateException("Capacity index was not created")))));
+        this.capacityIndex = WalletWorkerParam.cacheSuccessfulIndex(
+                        Mono.defer(() -> mongo.indexOps(WalletOperationEntity.class)
+                                .createIndex(new Index().on(WALLET_ID, ASC).on(TYPE, ASC).on(STATUS, ASC))
+                                .switchIfEmpty(Mono.error(() -> new IllegalStateException("Capacity index was not created")))))
+                .doOnError(ExceptionNormalizer::normalize);
     }
 
     @Override
@@ -42,14 +45,18 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
         return capacityIndex;
     }
 
-    /** Ensures the index used to find operations eligible for reconciliation. */
+    /**
+     * Ensures the index used to find operations eligible for reconciliation.
+     */
     @Override
     public Mono<String> ensureReconciliationIndex() {
         return mongo.indexOps(WalletOperationEntity.class)
                 .createIndex(new Index().on(TYPE, ASC).on(STATUS, ASC).on(UPDATED_AT, ASC).on("_id", ASC));
     }
 
-    /** Moves a top-up to the next state only when its current state is expected. */
+    /**
+     * Moves a top-up to the next state only when its current state is expected.
+     */
     @Override
     public Mono<WalletOperationEntity> transitionTopUp(String id, WalletOperationMongoStatus next,
                                                        WalletOperationMongoStatus... expected) {
@@ -57,10 +64,12 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
         return Mono.defer(() -> update(criteria, changeStatus(next)));
     }
 
-    /** Records the final status and balance only if the expected state still matches. */
+    /**
+     * Records the final status and balance only if the expected state still matches.
+     */
     @Override
     public Mono<WalletOperationEntity> finalizeOperation(String id, WalletOperationMongoStatus expected,
-                                                          WalletOperationMongoStatus next, BigDecimal balance) {
+                                                         WalletOperationMongoStatus next, BigDecimal balance) {
         var criteria = Criteria.where("id").is(id).and(STATUS).is(expected);
         return Mono.defer(() -> update(criteria, changeStatus(next)
                 .set("resultingBalance", balance == null ? null : new Decimal128(balance))));

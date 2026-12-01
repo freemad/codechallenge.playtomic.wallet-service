@@ -3,10 +3,12 @@ package com.playtomic.tests.simulator.controllers;
 import com.playtomic.tests.common.enums.RedsysAuthorizationState;
 import com.playtomic.tests.common.utils.UuidV7Generator;
 import com.playtomic.tests.simulator.configs.SimulatorProps;
+import com.playtomic.tests.simulator.models.FixtureCaptures;
 import com.playtomic.tests.simulator.models.SimulationResponses;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,6 +42,8 @@ public class RedsysSimulationController {
 
     private final SimulatorProps properties;
     private final JsonMapper json;
+    private final FixtureCaptures captures = new FixtureCaptures();
+    private final Map<String, String> approvals = new HashMap<>();
 
     /** Validates the Redsys envelope and returns the configured simulated authorization outcome. */
     @PostMapping(path = "/v1/redsys-simulator/sis/rest/trataPeticion", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -72,12 +76,29 @@ public class RedsysSimulationController {
         };
     }
 
-    private ResponseEntity<Map<String, String>> result(String order, String amount, RedsysAuthorizationState state) {
+    @PostMapping("/v1/redsys-simulator/sis/rest/trataPeticion/captures")
+    public synchronized ResponseEntity<Map<String, String>> capture(@RequestBody JsonNode request) {
+        String order = text(request, "order");
+        String code = text(request, "authorization");
+        if (code.isEmpty() || !approvals.replace(order, code, "")) return ResponseEntity.status(409).build();
+        return ResponseEntity.status(201).body(Map.of("order", order, "id", captures.collect(), "status", "CAPTURED"));
+    }
+
+    @PostMapping("/v1/redsys-simulator/sis/rest/trataPeticion/captures/{id}/refund")
+    public ResponseEntity<Map<String, String>> refund(@PathVariable String id) {
+        return captures.refund(id);
+    }
+
+    private synchronized ResponseEntity<Map<String, String>> result(String order, String amount, RedsysAuthorizationState state) {
         Map<String, String> parameters = new HashMap<>(Map.of("Ds_Order", order, "Ds_Amount", amount,
                 "Ds_Currency", CURRENCY, "Ds_TransactionType", AUTHORIZATION,
                 "Ds_Response", state.wireValue()));
         if (state == RedsysAuthorizationState.APPROVED) {
-            parameters.put("Ds_AuthorisationCode", UuidV7Generator.generate().toString().substring(24, 30));
+            if (approvals.containsKey(order)) return ResponseEntity.status(409).build();
+            if (approvals.size() >= 1024) return ResponseEntity.status(503).build();
+            String code = UuidV7Generator.generate().toString().substring(24, 30);
+            approvals.put(order, code);
+            parameters.put("Ds_AuthorisationCode", code);
         }
         String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(json.writeValueAsBytes(parameters));
         return ResponseEntity.ok(Map.of(PARAMETERS, encoded, SIGNATURE_VERSION, FIXTURE_VERSION,
