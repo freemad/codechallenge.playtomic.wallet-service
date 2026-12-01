@@ -44,8 +44,10 @@ public class WalletOperationModel implements IModel {
 
     /** Compares wallet, operation type, numeric amount, currency and effective provider for idempotent replay. */
     public boolean matches(WalletOperationModel request) {
-        return walletId.equals(request.walletId) && type == request.type
-                && amount.compareTo(request.amount) == 0 && currency.equals(request.currency)
+        return walletId.equals(request.walletId)
+                && type == request.type
+                && amount.compareTo(request.amount) == 0
+                && currency.equals(request.currency)
                 && Objects.equals(getProvider(), request.getProvider());
     }
 }

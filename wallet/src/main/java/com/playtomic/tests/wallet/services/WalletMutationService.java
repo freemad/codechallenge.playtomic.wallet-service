@@ -2,6 +2,8 @@ package com.playtomic.tests.wallet.services;
 
 import com.playtomic.tests.common.contracts.StripeChargeEvidence;
 import com.playtomic.tests.common.contracts.StripeSimulatorMoney;
+import com.playtomic.tests.common.enums.CommonErrorCode;
+import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.common.models.Error;
 import com.playtomic.tests.common.models.Outcome;
 import com.playtomic.tests.common.resilience.ReactiveCircuitBreaker;
@@ -26,6 +28,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.function.Function;
 
 import static com.playtomic.tests.wallet.configs.WalletPaymentProviderProps.STRIPE;
@@ -35,7 +38,9 @@ import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERAT
 import static com.playtomic.tests.wallet.exceptions.WalletMutationException.Reason.*;
 import static com.playtomic.tests.wallet.observability.WalletLogEvent.*;
 
-/** Coordinates idempotent wallet mutations and separates provider dispatch from transactional balance changes. */
+/**
+ * Coordinates idempotent wallet mutations and separates provider dispatch from transactional balance changes.
+ */
 @Service
 @RequiredArgsConstructor
 public class WalletMutationService {
@@ -49,36 +54,44 @@ public class WalletMutationService {
     private final WalletOutcomeHandler outcomeHandler;
     private final WalletTopUpProviders paymentProviders;
 
-    /** Requests an idempotent top-up through Stripe; only the reservation winner dispatches a charge. */
+    /**
+     * Requests an idempotent top-up through Stripe; only the reservation winner dispatches a charge.
+     */
     public Mono<Outcome<WalletOperationModel, Error>> topUp(String walletId, String key, BigDecimal amount,
-                                                             String currency, String creditCardNumber) {
+                                                            String currency, String creditCardNumber) {
         return topUp(walletId, key, amount, currency, STRIPE, creditCardNumber);
     }
 
-    /** Requests an idempotent top-up through the selected provider; only the reservation winner dispatches a charge. */
+    /**
+     * Requests an idempotent top-up through the selected provider; only the reservation winner dispatches a charge.
+     */
     public Mono<Outcome<WalletOperationModel, Error>> topUp(String walletId, String key, BigDecimal amount,
-                                                             String currency, String provider, String creditCardNumber) {
-        return outcomeHandler.mutation(metrics.mutation(WALLET_OPERATION_TYPE_TOP_UP, Mono.defer(() -> {
-            if (creditCardNumber == null || creditCardNumber.isBlank()) {
-                return Mono.error(invalid("Credit card number is required"));
-            }
-            if (provider == null || provider.isBlank()) {
-                return Mono.error(invalid("Payment provider is required"));
-            }
-            return execute(request(walletId, key, amount, currency, WALLET_OPERATION_TYPE_TOP_UP, provider),
-                    reserved -> charge(reserved, creditCardNumber));
-        })));
+                                                            String currency, String provider, String creditCardNumber) {
+        return outcomeHandler.mutation(
+                metrics.mutation(WALLET_OPERATION_TYPE_TOP_UP, Mono.defer(() -> {
+                    if (creditCardNumber == null || creditCardNumber.isBlank()) {
+                        return Mono.error(invalid("Credit card number is required"));
+                    }
+                    if (provider == null || provider.isBlank()) {
+                        return Mono.error(invalid("Payment provider is required"));
+                    }
+                    return execute(request(walletId, key, amount, currency, WALLET_OPERATION_TYPE_TOP_UP, provider),
+                            reserved -> charge(reserved, creditCardNumber));
+                })));
     }
 
-    /** Debits an affordable amount once per operation key; replay returns the recorded outcome. */
-    public Mono<Outcome<WalletOperationModel, Error>> spend(String walletId, String key, BigDecimal amount,
-                                                             String currency) {
-        return outcomeHandler.mutation(metrics.mutation(WALLET_OPERATION_TYPE_SPEND, Mono.defer(() ->
-                execute(request(walletId, key, amount, currency, WALLET_OPERATION_TYPE_SPEND, null), reserved -> apply(reserved.getId())))));
+    /**
+     * Debits an affordable amount once per operation key; replay returns the recorded outcome.
+     */
+    public Mono<Outcome<WalletOperationModel, Error>> spend(String walletId, String key,
+                                                            BigDecimal amount, String currency) {
+        return outcomeHandler.mutation(
+                metrics.mutation(WALLET_OPERATION_TYPE_SPEND, Mono.defer(() ->
+                        execute(request(walletId, key, amount, currency, WALLET_OPERATION_TYPE_SPEND, null), reserved -> apply(reserved.getId())))));
     }
 
     private Mono<WalletOperationModel> execute(WalletOperationModel request,
-                                              Function<WalletOperationModel, Mono<WalletOperationModel>> onReserved) {
+                                               Function<WalletOperationModel, Mono<WalletOperationModel>> onReserved) {
         String id = request.getId();
         return operationService.find(id).flatMap(WalletOutcome::optionalValue)
                 .flatMap(existing -> replay(existing, request))
@@ -139,7 +152,7 @@ public class WalletMutationService {
                     }
                     Throwable error = signal.getThrowable();
                     if (ExceptionNormalizer.mustPropagate(error)) {
-                        return Mono.error(error);
+                        return Mono.error(Objects.requireNonNull(ExceptionNormalizer.normalize(error)));
                     }
                     if (error instanceof StripeAmountTooSmallException) {
                         DECLINED.operation(id).log();
@@ -162,7 +175,7 @@ public class WalletMutationService {
     }
 
     private static Mono<WalletOperationModel> missingOperation() {
-        return Mono.error(() -> new IllegalStateException("Reserved wallet operation is missing"));
+        return Mono.error(() -> new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Reserved wallet operation is missing"));
     }
 
     private static WalletOperationModel request(String walletId, String key, BigDecimal amount, String currency,
@@ -170,12 +183,15 @@ public class WalletMutationService {
         var utf8 = StandardCharsets.UTF_8.newEncoder();
         if (walletId == null || walletId.isBlank() || !utf8.canEncode(walletId)
                 || key == null || key.isBlank() || !utf8.canEncode(key)
-                || currency == null || currency.isBlank() || amount == null || amount.signum() <= 0) {
+                || currency == null || currency.isBlank()
+                || amount == null || amount.signum() <= 0) {
             throw invalid("Wallet ID, idempotency key, currency and positive amount are required");
         }
         return new WalletOperationModel(operationId(walletId, key), walletId, type, amount, currency,
                 WALLET_OPERATION_STATUS_PENDING, null, Instant.now(), provider)
-                .setProviderReference(type == WALLET_OPERATION_TYPE_TOP_UP ? UuidV7Generator.generate().toString() : null);
+                .setProviderReference(type == WALLET_OPERATION_TYPE_TOP_UP
+                        ? UuidV7Generator.generate().toString()
+                        : null);
     }
 
     private static String operationId(String walletId, String key) {
@@ -185,7 +201,7 @@ public class WalletMutationService {
             return HexFormat.of().formatHex(MessageDigest.getInstance(OPERATION_ID_DIGEST)
                     .digest(scopedKey.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException error) {
-            throw new IllegalStateException(OPERATION_ID_DIGEST + " is not available", error);
+            throw new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, OPERATION_ID_DIGEST + "is not available", error);
         }
     }
 

@@ -28,8 +28,29 @@ public final class RedsysClient {
     public Mono<Envelope> authorize(Envelope envelope) {
         return Mono.defer(() -> http.post(settings.getAuthorizationUri(), envelope, HttpStatus.OK, null))
                 .map(response -> Objects.requireNonNull(response.getBody()))
-                .map(body -> new Envelope(text(body, "Ds_MerchantParameters"), text(body, "Ds_SignatureVersion"), text(body, "Ds_Signature")))
+                .map(body -> new Envelope(text(body, "Ds_MerchantParameters"),
+                        text(body, "Ds_SignatureVersion"),
+                        text(body, "Ds_Signature")))
                 .onErrorMap(ExceptionNormalizer::normalize);
+    }
+
+    public Mono<String> capture(String order, String code) {
+        var uri = org.springframework.web.util.UriComponentsBuilder.fromUri(settings.getAuthorizationUri())
+                .pathSegment("captures").build().toUri();
+        return http.post(uri, Map.of("order", order, "authorization", code), HttpStatus.CREATED, null)
+                .map(response -> {
+                    var body = Objects.requireNonNull(response.getBody());
+                    String id = text(body, "id");
+                    if (!order.equals(text(body, "order")) || !"CAPTURED".equals(text(body, "status"))
+                            || !id.matches("[A-Za-z0-9_-]{1,128}") || id.equals(order) || id.equals(code)) {
+                        throw new IllegalStateException("Invalid Redsys capture receipt");
+                    }
+                    return id;
+                });
+    }
+
+    public Mono<Void> refund(String captureId) {
+        return http.refund(settings.getAuthorizationUri(), captureId);
     }
 
     private static String text(JsonNode body, String field) {

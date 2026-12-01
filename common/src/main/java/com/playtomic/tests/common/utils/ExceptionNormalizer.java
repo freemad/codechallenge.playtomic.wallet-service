@@ -36,7 +36,7 @@ public final class ExceptionNormalizer {
      * @param error original exception
      * @return normalized business exception or a preserved transport or control-flow signal
      */
-    public static Exception normalize(Exception error) {
+    public static BusinessException normalize(Exception error) {
         return normalize(error, CommonErrorCode.INTERNAL_SERVICE_EXCEPTION, "");
     }
 
@@ -58,14 +58,22 @@ public final class ExceptionNormalizer {
      * @param context operation that failed, or an empty string
      * @return business exception, or the unchanged business, transport or control-flow exception
      */
-    public static Exception normalize(Exception error, CommonErrorCode fallbackCode, String context) {
-        if (error instanceof BusinessException || mustPropagate(error)
-                || error instanceof ErrorResponseException || error instanceof WebClientResponseException
-                || error instanceof AuthenticationException || error instanceof AccessDeniedException) {
-            return error;
+    public static BusinessException normalize(Exception error, IErrorCode fallbackCode, String context) {
+        String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+        String additionalInfo = context.isEmpty()
+                ? detail
+                : context + ": " + detail;
+        if (error instanceof BusinessException bex) {
+            return bex;
+        } else if (mustPropagate(error)) {
+            return new BusinessException(CommonErrorCode.INTERNAL_SERVICE_EXCEPTION, additionalInfo, error);
         }
-        CommonErrorCode code = error instanceof IllegalArgumentException
+        IErrorCode code = error instanceof IllegalArgumentException
                 ? CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION
+                : error instanceof AuthenticationException ? CommonErrorCode.AUTHENTICATION_EXCEPTION
+                : error instanceof AccessDeniedException ? CommonErrorCode.AUTHORIZATION_EXCEPTION
+                : error instanceof ErrorResponseException ? CommonErrorCode.REMOTE_EXCEPTION
+                : error instanceof WebClientResponseException ? CommonErrorCode.CONNECTION_EXCEPTION
                 : error instanceof IllegalStateException ? CommonErrorCode.ILLEGAL_STATE_EXCEPTION
                 : error instanceof NullPointerException ? CommonErrorCode.NULL_POINTER_EXCEPTION
                 : error instanceof DataAccessException ? CommonErrorCode.DATA_RETRIEVE_EXCEPTION
@@ -73,8 +81,7 @@ public final class ExceptionNormalizer {
                 : error instanceof TimeoutException ? CommonErrorCode.TIME_BOX_EXCEPTION
                 : error instanceof IOException ? CommonErrorCode.INFRASTRUCTURE_EXCEPTION
                 : fallbackCode;
-        String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
-        return new BusinessException(code, context.isEmpty() ? detail : context + ": " + detail, error);
+        return new BusinessException(code, additionalInfo, error);
     }
 
     /**

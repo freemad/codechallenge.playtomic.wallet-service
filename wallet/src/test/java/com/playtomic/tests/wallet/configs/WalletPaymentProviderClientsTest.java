@@ -6,8 +6,11 @@ import com.playtomic.tests.common.enums.CommonErrorCode;
 import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.wallet.http.stripe.StripeService;
 import com.playtomic.tests.wallet.mappers.StripePaymentMapper;
-import com.playtomic.tests.wallet.models.ProviderPaymentResult;
+import com.playtomic.tests.wallet.models.CardChargeModel;
+import com.playtomic.tests.wallet.models.PaymentReceiptModel;
+import com.playtomic.tests.wallet.models.PaymentRefundModel;
 import com.playtomic.tests.wallet.services.WalletTopUpProviders;
+import com.playtomic.tests.wallet.services.adapter.IPaymentProviderAdapter;
 import com.playtomic.tests.wallet.services.adapter.PayPalAdapter;
 import com.playtomic.tests.wallet.services.adapter.RedsysAdapter;
 import com.playtomic.tests.wallet.services.adapter.StripeAdapter;
@@ -39,12 +42,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WalletPaymentProviderClientsTest {
     private static final Duration DEADLINE = Duration.ofSeconds(5);
     private static final BigDecimal AMOUNT = new BigDecimal("15.25");
-    private static final String ORDER = "1234AB";
     private static final String CREATED = "{\"id\":\"order-1\",\"status\":\"APPROVED\"}";
     private static final String CAPTURED = """
             {"id":"order-1","status":"COMPLETED","purchase_units":[{"payments":{"captures":[
               {"id":"capture-1","status":"COMPLETED","amount":{"currency_code":"EUR","value":"15.25"}}]}}]}
             """;
+    private static final CardChargeModel CHARGE = new CardChargeModel("fixture-card", AMOUNT);
 
     private final JsonMapper json = JsonMapper.builder().build();
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -67,6 +70,8 @@ class WalletPaymentProviderClientsTest {
                     .hasSingleBean(StripeAdapter.class).hasSingleBean(StripeClient.class)
                     .hasSingleBean(StripePaymentMapper.class)
                     .hasBean("stripeWebClient").hasBean("paypalWebClient").hasBean("redsysWebClient");
+            assertThat(context.getBeansOfType(IPaymentProviderAdapter.class).values()).containsExactlyInAnyOrder(
+                    context.getBean(StripeAdapter.class), context.getBean(PayPalAdapter.class), context.getBean(RedsysAdapter.class));
             var props = context.getBean(WalletPaymentProviderProps.class);
             assertThat(props.getPaymentProviders()).containsOnlyKeys("stripe", "paypal", "redsys");
             assertThat(props.provider("stripe").getChargesUri()).hasToString("https://sandbox.playtomic.io/v1/stripe-simulator/charges");
@@ -127,16 +132,21 @@ class WalletPaymentProviderClientsTest {
                         .defaultIfEmpty("")
                         .flatMap(body -> { bodies.add(body); return respond(response, 201, CAPTURED); }))
                 .post("/redsys", (request, response) -> request.receive().aggregate().asString()
-                        .flatMap(body -> { bodies.add(body); return respond(response, 200, redsys("0000", "1525")); })))
+                        .flatMap(body -> { bodies.add(body); return respond(response, 200, redsys(body, "0000", "1525")); }))
+                .post("/redsys/captures", (request, response) -> request.receive().aggregate().asString().flatMap(body -> {
+                    var capture = json.readTree(body);
+                    assertThat(capture.path("authorization").asString()).isEqualTo("abcdef");
+                    return respond(response, 201, json.writeValueAsString(Map.of("order", capture.path("order").asString(), "id", "capture-2", "status", "CAPTURED")));
+                }))
+                .post("/orders/captures/capture-1/refund", (req, res) -> respond(res, 200, "{\"id\":\"capture-1\",\"status\":\"REFUNDED\"}"))
+                .post("/redsys/captures/capture-2/refund", (req, res) -> respond(res, 200, "{\"id\":\"capture-2\",\"status\":\"REFUNDED\"}")))
                 .bindNow(DEADLINE);
         try {
             configured(server.port()).run(context -> {
                 var paypal = context.getBean(PayPalAdapter.class);
                 var redsys = context.getBean(RedsysAdapter.class);
-                StepVerifier.create(paypal.createOrder(AMOUNT).flatMap(paypal::captureOrder))
-                        .expectNext(ProviderPaymentResult.approved("capture-1")).expectComplete().verify(DEADLINE);
-                StepVerifier.create(redsys.authorize(ORDER, AMOUNT))
-                        .expectNext(ProviderPaymentResult.approved("abcdef")).expectComplete().verify(DEADLINE);
+                verifyChargeAndRefund(paypal, "capture-1");
+                verifyChargeAndRefund(redsys, "capture-2");
             });
             assertThat(json.readTree(bodies.remove())).isEqualTo(json.readTree("""
                     {"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"EUR","value":"15.25"}}]}
@@ -145,11 +155,11 @@ class WalletPaymentProviderClientsTest {
             var envelope = json.readTree(bodies.remove());
             assertThat(envelope.path("Ds_SignatureVersion").asString()).isEqualTo("SIMULATOR_ONLY");
             assertThat(envelope.path("Ds_Signature").asString()).isEqualTo("SIMULATOR_UNSIGNED");
-            assertThat(json.readTree(Base64.getUrlDecoder().decode(envelope.path("Ds_MerchantParameters").asString())))
-                    .isEqualTo(json.readTree("""
-                            {"DS_MERCHANT_ORDER":"1234AB","DS_MERCHANT_AMOUNT":"1525",
-                             "DS_MERCHANT_CURRENCY":"978","DS_MERCHANT_TRANSACTIONTYPE":"0"}
-                            """));
+            var params = json.readTree(Base64.getUrlDecoder().decode(envelope.path("Ds_MerchantParameters").asString()));
+            assertThat(params.path("DS_MERCHANT_ORDER").asString()).matches("[0-9]{4}[A-Za-z0-9]{0,8}");
+            assertThat(params.path("DS_MERCHANT_AMOUNT").asString()).isEqualTo("1525");
+            assertThat(params.path("DS_MERCHANT_CURRENCY").asString()).isEqualTo("978");
+            assertThat(params.path("DS_MERCHANT_TRANSACTIONTYPE").asString()).isEqualTo("0");
             assertThat(bodies).isEmpty();
         } finally {
             server.disposeNow(DEADLINE);
@@ -165,22 +175,20 @@ class WalletPaymentProviderClientsTest {
                 .post("/orders/order-1/capture", (request, response) -> respond(response, 422, """
                         {"name":"UNPROCESSABLE_ENTITY","details":[{"issue":"%s"}]}
                         """.formatted(captures.getAndIncrement() == 0 ? "INSTRUMENT_DECLINED" : "ORDER_ALREADY_CAPTURED")))
-                .post("/redsys", (request, response) -> respond(response, 200,
-                        authorizations.getAndIncrement() == 0 ? redsys("0101", "1525") : redsys("0000", "1526"))))
+                .post("/redsys", (request, response) -> request.receive().aggregate().asString().flatMap(body -> respond(response, 200,
+                        authorizations.getAndIncrement() == 0 ? redsys(body, "0101", "1525") : redsys(body, "0000", "1526")))))
                 .bindNow(DEADLINE);
         try {
             configured(server.port()).run(context -> {
                 var paypal = context.getBean(PayPalAdapter.class);
                 var redsys = context.getBean(RedsysAdapter.class);
-                var capture = paypal.createOrder(AMOUNT).flatMap(paypal::captureOrder);
-                StepVerifier.create(capture).expectNext(ProviderPaymentResult.declined()).expectComplete().verify(DEADLINE);
+                var capture = paypal.charge(CHARGE);
+                StepVerifier.create(capture).expectErrorSatisfies(error -> assertFailure(error, CommonErrorCode.BAD_REQUEST_EXCEPTION, "declined")).verify(DEADLINE);
                 StepVerifier.create(capture).expectErrorSatisfies(error -> assertFailure(error,
-                        CommonErrorCode.ILLEGAL_STATE_EXCEPTION, IllegalStateException.class, "PayPal capture could not be confirmed")).verify(DEADLINE);
-                StepVerifier.create(redsys.authorize(ORDER, AMOUNT))
-                        .expectNext(ProviderPaymentResult.declined()).expectComplete().verify(DEADLINE);
-                StepVerifier.create(redsys.authorize(ORDER, AMOUNT))
-                        .expectErrorSatisfies(error -> assertFailure(error, CommonErrorCode.ILLEGAL_STATE_EXCEPTION,
-                                IllegalStateException.class, "Redsys response does not match the request")).verify(DEADLINE);
+                        CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "PayPal capture could not be confirmed")).verify(DEADLINE);
+                StepVerifier.create(redsys.charge(CHARGE)).expectErrorSatisfies(error -> assertFailure(error, CommonErrorCode.BAD_REQUEST_EXCEPTION, "declined")).verify(DEADLINE);
+                StepVerifier.create(redsys.charge(CHARGE)).expectErrorSatisfies(error -> assertFailure(error, CommonErrorCode.ILLEGAL_STATE_EXCEPTION,
+                                "Redsys response does not match the request")).verify(DEADLINE);
             });
         } finally {
             server.disposeNow(DEADLINE);
@@ -198,9 +206,11 @@ class WalletPaymentProviderClientsTest {
         try {
             configured(server.port()).withPropertyValues("WALLET_PAYMENT_PROVIDERS_REDSYS_REQUEST_TIMEOUT=1s").run(context -> {
                 var redsys = context.getBean(RedsysAdapter.class);
-                StepVerifier.create(redsys.authorize(ORDER, AMOUNT))
-                        .expectErrorSatisfies(error -> assertFailure(error, CommonErrorCode.TIME_BOX_EXCEPTION,
-                                java.util.concurrent.TimeoutException.class, "Payment provider response could not be confirmed")).verify(DEADLINE);
+                StepVerifier.create(redsys.charge(CHARGE))
+                        .expectErrorSatisfies(error -> {
+                            assertFailure(error, CommonErrorCode.TIME_BOX_EXCEPTION, "Payment provider response could not be confirmed");
+                            assertThat(error.getCause()).isInstanceOf(java.util.concurrent.TimeoutException.class);
+                        }).verify(DEADLINE);
             });
             assertThat(requests).hasValue(1);
         } finally {
@@ -208,10 +218,9 @@ class WalletPaymentProviderClientsTest {
         }
     }
 
-    private static void assertFailure(Throwable error, CommonErrorCode code, Class<? extends Throwable> cause, String detail) {
+    private static void assertFailure(Throwable error, CommonErrorCode code, String detail) {
         assertThat(error).isInstanceOfSatisfying(BusinessException.class, failure -> {
             assertThat(failure.getErrorCode()).isEqualTo(code);
-            assertThat(failure.getCause()).isInstanceOf(cause);
             assertThat(failure.getAdditionalInfo()).contains(detail);
         });
     }
@@ -221,8 +230,15 @@ class WalletPaymentProviderClientsTest {
                 "WALLET_PAYMENT_PROVIDERS_REDSYS_AUTHORIZATION_URI=http://127.0.0.1:" + port + "/redsys");
     }
 
-    private String redsys(String code, String amount) {
-        var response = new java.util.HashMap<>(Map.of("Ds_Order", ORDER, "Ds_Amount", amount, "Ds_Currency", "978",
+    private static void verifyChargeAndRefund(IPaymentProviderAdapter adapter, String id) {
+        StepVerifier.create(adapter.charge(CHARGE)).expectNext(new PaymentReceiptModel(id)).expectComplete().verify(DEADLINE);
+        var refund = new PaymentRefundModel(id);
+        StepVerifier.create(adapter.refund(refund)).expectNext(refund).expectComplete().verify(DEADLINE);
+    }
+
+    private String redsys(String body, String code, String amount) {
+        String order = json.readTree(Base64.getUrlDecoder().decode(json.readTree(body).path("Ds_MerchantParameters").asString())).path("DS_MERCHANT_ORDER").asString();
+        var response = new java.util.HashMap<>(Map.of("Ds_Order", order, "Ds_Amount", amount, "Ds_Currency", "978",
                 "Ds_TransactionType", "0", "Ds_Response", code));
         if ("0000".equals(code)) {
             response.put("Ds_AuthorisationCode", "abcdef");

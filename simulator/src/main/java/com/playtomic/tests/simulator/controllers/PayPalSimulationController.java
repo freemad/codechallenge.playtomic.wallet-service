@@ -3,6 +3,7 @@ package com.playtomic.tests.simulator.controllers;
 import com.playtomic.tests.common.enums.PayPalOrderState;
 import com.playtomic.tests.common.utils.UuidV7Generator;
 import com.playtomic.tests.simulator.configs.SimulatorProps;
+import com.playtomic.tests.simulator.models.FixtureCaptures;
 import com.playtomic.tests.simulator.models.SimulationResponses;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -41,6 +42,7 @@ public class PayPalSimulationController {
     private final ConcurrentMap<String, Order> orders = new ConcurrentHashMap<>();
     // Keep captured orders until restart so a replay can never create another capture.
     private final Semaphore capacity = new Semaphore(MAX_ORDERS);
+    private final FixtureCaptures captures = new FixtureCaptures();
 
     /** Validates the order request and returns the configured fixture response. */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -82,11 +84,17 @@ public class PayPalSimulationController {
         };
     }
 
-    private static ResponseEntity<Map<String, ?>> complete(String orderId, Order order) {
+    /** Simulates refund of the identified PayPal capture. */
+    @PostMapping("/captures/{captureId}/refund")
+    public ResponseEntity<Map<String, String>> refund(@PathVariable String captureId) {
+        return captures.refund(captureId);
+    }
+
+    private ResponseEntity<Map<String, ?>> complete(String orderId, Order order) {
         if (!order.state.compareAndSet(PayPalOrderState.APPROVED, PayPalOrderState.COMPLETED)) {
             return CAPTURE_REPLAY.record(captureError("ORDER_ALREADY_CAPTURED"));
         }
-        var capture = Map.of("id", UuidV7Generator.generate().toString(), "status", PayPalOrderState.COMPLETED.wireValue(),
+        var capture = Map.of("id", captures.collect(), "status", PayPalOrderState.COMPLETED.wireValue(),
                 "amount", Map.of("currency_code", CURRENCY, "value", order.amount));
         var unit = Map.of("payments", Map.of("captures", List.of(capture)));
         return CAPTURED.record(ResponseEntity.status(HttpStatus.CREATED)

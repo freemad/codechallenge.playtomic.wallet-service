@@ -5,13 +5,10 @@ import com.playtomic.tests.common.models.Error;
 import com.playtomic.tests.common.models.Outcome;
 import com.playtomic.tests.wallet.constants.WalletEventParam;
 import com.playtomic.tests.wallet.contracts.IWalletTransactions;
+import com.playtomic.tests.wallet.enums.WalletErrorCode;
 import com.playtomic.tests.wallet.enums.WalletEventType;
 import com.playtomic.tests.wallet.enums.WalletOperationStatus;
-import com.playtomic.tests.wallet.models.WalletModel;
-import com.playtomic.tests.wallet.models.WalletOperationModel;
-import com.playtomic.tests.wallet.models.WalletOutboxModel;
-import com.playtomic.tests.wallet.models.WalletOutcome;
-import com.playtomic.tests.wallet.models.WalletPaymentReceiptModel;
+import com.playtomic.tests.wallet.models.*;
 import com.playtomic.tests.wallet.observability.WalletLogEvent;
 import com.playtomic.tests.wallet.services.entity.WalletEntityService;
 import com.playtomic.tests.wallet.services.entity.WalletOperationEntityService;
@@ -19,15 +16,13 @@ import com.playtomic.tests.wallet.services.entity.WalletOutboxEntityService;
 import com.playtomic.tests.wallet.services.entity.WalletPaymentReceiptEntityService;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
+import org.bson.types.Decimal128;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
-
-import org.bson.types.Decimal128;
-import com.playtomic.tests.wallet.enums.WalletErrorCode;
 
 import static com.playtomic.tests.common.utils.ExceptionNormalizer.hasErrorCode;
 import static com.playtomic.tests.common.utils.ExceptionNormalizer.normalize;
@@ -64,12 +59,16 @@ public class WalletOperationService {
         }
     }
 
-    /** Looks up the recorded operation, representing absence as an empty optional result. */
+    /**
+     * Looks up the recorded operation, representing absence as an empty optional result.
+     */
     public Mono<Outcome<Optional<WalletOperationModel>, Error>> find(String id) {
         return WalletOutcome.optional(operationEntityService.findById(id));
     }
 
-    /** An empty optional means an operation already owns this wallet/key pair. */
+    /**
+     * An empty optional means an operation already owns this wallet/key pair.
+     */
     public Mono<Outcome<Optional<WalletOperationModel>, Error>> reserve(WalletOperationModel request) {
         var insert = operationEntityService.insertIfAbsent(request);
         if (request.getType() == WALLET_OPERATION_TYPE_TOP_UP) {
@@ -83,20 +82,26 @@ public class WalletOperationService {
                         ignored -> Mono.empty())));
     }
 
-    /** Records the provider outcome for an operation in its expected payment state. */
+    /**
+     * Records the provider outcome for an operation in its expected payment state.
+     */
     public Mono<Outcome<Optional<WalletOperationModel>, Error>> markPaymentOutcome(String id,
                                                                                    WalletOperationStatus outcome) {
         return WalletOutcome.optional(markPaymentStatus(id, outcome));
     }
 
-    /** Records provider acceptance and its receipt transactionally before local crediting. */
+    /**
+     * Records provider acceptance and its receipt transactionally before local crediting.
+     */
     public Mono<Outcome<Optional<WalletOperationModel>, Error>> recordReceipt(String id, String providerPaymentId) {
         return WalletOutcome.optional(walletTransactions.execute(Mono.defer(() ->
-                operationEntityService.transitionTopUp(id, WALLET_OPERATION_STATUS_RECEIPT_RECORDED,
-                                WALLET_OPERATION_STATUS_PENDING, WALLET_OPERATION_STATUS_REVIEW_REQUIRED)
-                        .flatMap(operation -> receiptEntityService.insert(new WalletPaymentReceiptModel(providerPaymentId, id,
-                                Instant.now())).thenReturn(new Transition(operation, true)))
-                        .switchIfEmpty(Mono.defer(() -> operationEntityService.findById(id).map(existing -> new Transition(existing, false))))))
+                        operationEntityService.transitionTopUp(id, WALLET_OPERATION_STATUS_RECEIPT_RECORDED,
+                                        WALLET_OPERATION_STATUS_PENDING, WALLET_OPERATION_STATUS_REVIEW_REQUIRED)
+                                .flatMap(operation -> receiptEntityService
+                                        .insert(new WalletPaymentReceiptModel(providerPaymentId, id,
+                                                Instant.now())).thenReturn(new Transition(operation, true)))
+                                .switchIfEmpty(Mono.defer(() -> operationEntityService.findById(id)
+                                        .map(existing -> new Transition(existing, false))))))
                 .map(change -> change.report(WalletLogEvent.RECEIPT_COMMITTED))
                 .onErrorResume(walletTransactions::isDuplicateKey, ignored -> {
                     WalletLogEvent.DUPLICATE_RECEIPT.operation(id).log();
@@ -104,7 +109,9 @@ public class WalletOperationService {
                 }));
     }
 
-    /** Only local work is retried. A recorded receipt stays recoverable if this transaction fails. */
+    /**
+     * Only local work is retried. A recorded receipt stays recoverable if this transaction fails.
+     */
     public Mono<Outcome<Optional<WalletOperationModel>, Error>> apply(String id) {
         Mono<Transition> work = Mono.defer(() -> operationEntityService.findById(id).flatMap(operation -> {
             boolean debit = operation.getType() == WALLET_OPERATION_TYPE_SPEND
@@ -119,7 +126,7 @@ public class WalletOperationService {
                     .flatMap(wallet -> applyToWallet(operation, wallet, debit))
                     .switchIfEmpty(Mono.defer(() -> debit ? finish(operation, WALLET_OPERATION_STATUS_WALLET_UNAVAILABLE, null)
                             : Mono.error(() -> normalize(new IllegalStateException(
-                                    "Recorded payment wallet or currency unavailable")))))
+                            "Recorded payment wallet or currency unavailable")))))
                     .map(updated -> new Transition(updated, true));
         }));
         return WalletOutcome.optional(operationEntityService.ensureCapacityIndex()
@@ -135,10 +142,13 @@ public class WalletOperationService {
                 .switchIfEmpty(Mono.defer(() -> operationEntityService.findById(id)));
     }
 
-    /** One hold needs only an exact endpoint. For multiple holds, bound every subset sum
-     * at the finest participating decimal place, independently of receipt arrival order. */
+    /**
+     * One hold needs only an exact endpoint. For multiple holds, bound every subset sum
+     * at the finest participating decimal place, independently of receipt arrival order.
+     */
     private Mono<Void> checkCapacity(String walletId, BigDecimal balance) {
-        record Envelope(BigDecimal total, int count) { }
+        record Envelope(BigDecimal total, int count) {
+        }
         return operationEntityService.unsettledCredits(walletId)
                 .reduce(new Envelope(balance.stripTrailingZeros(), 0), (e, amount) -> {
                     var term = amount.stripTrailingZeros();
@@ -158,7 +168,7 @@ public class WalletOperationService {
     }
 
     private Mono<WalletOperationModel> applyToWallet(WalletOperationModel operation, WalletModel wallet,
-                                                    boolean debit) {
+                                                     boolean debit) {
         BigDecimal amount = operation.getAmount();
         if (debit && wallet.getBalance().compareTo(amount) < 0) {
             return finish(operation, WALLET_OPERATION_STATUS_INSUFFICIENT_FUNDS, null);

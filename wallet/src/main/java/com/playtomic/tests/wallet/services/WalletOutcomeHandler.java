@@ -5,7 +5,6 @@ import com.playtomic.tests.common.models.Error;
 import com.playtomic.tests.common.models.Outcome;
 import com.playtomic.tests.common.utils.ExceptionNormalizer;
 import com.playtomic.tests.wallet.enums.WalletErrorCode;
-import com.playtomic.tests.wallet.exceptions.WalletNotFoundException;
 import com.playtomic.tests.wallet.models.WalletModel;
 import com.playtomic.tests.wallet.models.WalletOperationModel;
 import com.playtomic.tests.wallet.observability.WalletLogEvent;
@@ -19,7 +18,7 @@ public class WalletOutcomeHandler {
     /** Produces a wallet lookup outcome, treating an empty result as a missing wallet. */
     public Mono<Outcome<WalletModel, Error>> lookup(Mono<WalletModel> result) {
         return prepare(result).switchIfEmpty(Mono.fromSupplier(() ->
-                Outcome.failure(new WalletNotFoundException().toError())));
+                Outcome.failure(new BusinessException(WalletErrorCode.WALLET_NOT_FOUND).toError())));
     }
 
     /** Converts a mutation result or failure into the outcome returned to wallet callers. */
@@ -38,7 +37,8 @@ public class WalletOutcomeHandler {
     private static <T> Mono<Outcome<T, Error>> prepare(Mono<T> result) {
         return result.<Outcome<T, Error>>map(Outcome::success)
                 .onErrorResume(Exception.class, failure -> {
-                    if (ExceptionNormalizer.mustPropagate(failure) || !(ExceptionNormalizer.normalize(failure) instanceof BusinessException business)) {
+                    if (ExceptionNormalizer.mustPropagate(failure)
+                            || !(ExceptionNormalizer.normalize(failure) instanceof BusinessException business)) {
                         return Mono.error(failure);
                     }
                     Error error = business.toError();

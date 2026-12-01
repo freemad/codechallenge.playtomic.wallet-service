@@ -4,7 +4,7 @@ import com.playtomic.tests.common.utils.EnumLookup;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
-/** Identifies the kind of wallet event stored or published. */
+/** Identifies the alertType of wallet event stored or published. */
 @Getter
 @AllArgsConstructor
 public enum WalletEventType {

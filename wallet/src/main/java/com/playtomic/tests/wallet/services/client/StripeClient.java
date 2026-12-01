@@ -22,7 +22,8 @@ import java.util.concurrent.TimeoutException;
 
 /** Calls the configured charge and refund endpoints and interprets Stripe responses. */
 @Component
-public class StripeClient {
+public final class StripeClient {
+    public static final String HTTP = "http";
     private final WalletPaymentProviderProps.Provider settings;
     private final WebClient webClient;
 
@@ -63,7 +64,7 @@ public class StripeClient {
 
     private boolean supportsFixtureEvidence() {
         var uri = settings.getChargesUri();
-        return "http".equals(uri.getScheme())
+        return HTTP.equals(uri.getScheme())
                 && uri.getRawUserInfo() == null
                 && uri.getRawQuery() == null
                 && uri.getRawFragment() == null;

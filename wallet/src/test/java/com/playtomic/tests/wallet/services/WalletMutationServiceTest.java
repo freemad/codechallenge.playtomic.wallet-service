@@ -48,7 +48,7 @@ class WalletMutationServiceTest {
 
     private final WalletOperationService operations = mock(WalletOperationService.class);
     private final StripeAdapter stripe = mock(StripeAdapter.class);
-    private final WalletTopUpProviders providers = new WalletTopUpProviders(Map.of("stripe", stripe::charge));
+    private final WalletTopUpProviders providers = new WalletTopUpProviders(Map.of("stripe", stripe));
     private final WalletMutationMetrics metrics = mock(WalletMutationMetrics.class);
     private final WalletOutcomeHandler outcomeHandler = new WalletOutcomeHandler();
     private final WalletMutationService service = new WalletMutationService(mock(WalletLookupService.class), operations,
