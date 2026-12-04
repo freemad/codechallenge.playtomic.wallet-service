@@ -26,6 +26,7 @@ public class WalletMutationMetrics {
     private final MeterRegistry registry;
     private final ReactiveOperationMetrics topUps;
     private final ReactiveOperationMetrics spending;
+    private final ReactiveOperationMetrics refunds;
     private final ReactiveOperationMetrics charges;
 
     WalletMutationMetrics(MeterRegistry registry, CommonProps common) {
@@ -33,13 +34,19 @@ public class WalletMutationMetrics {
         var settings = common.getObservability();
         this.topUps = new ReactiveOperationMetrics(registry, TOP_UP_OPERATION, settings);
         this.spending = new ReactiveOperationMetrics(registry, SPEND_OPERATION, settings);
+        this.refunds = new ReactiveOperationMetrics(registry, "wallet.purchase.refund", settings);
         this.charges = new ReactiveOperationMetrics(registry, CHARGE_OPERATION, settings);
     }
 
     /** Measures a wallet mutation using its bounded operation-type label. */
     public Mono<WalletOperationModel> mutation(WalletOperationType type, Mono<WalletOperationModel> source) {
         String operationLabel = type.metricLabel();
-        var timer = type == WALLET_OPERATION_TYPE_TOP_UP ? topUps : spending;
+        var timer = switch (type) {
+            case WALLET_OPERATION_TYPE_TOP_UP -> topUps;
+            case WALLET_OPERATION_TYPE_SPEND -> spending;
+            case WALLET_OPERATION_TYPE_PURCHASE_REFUND -> refunds;
+            default -> throw new IllegalArgumentException("Unsupported mutation type");
+        };
         return timer.measure(source.doOnNext(result -> registry.counter(OPERATION_RESULTS_COUNTER,
                 OPERATION_TAG, operationLabel, STATUS_TAG, result.getStatus().getName().toUpperCase(Locale.ROOT)).increment()));
     }

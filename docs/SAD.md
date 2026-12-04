@@ -11,12 +11,11 @@
 
 ### Interview questions: spending and refunds
 
-| Question | Starting point | What to decide before exposing an endpoint |
-| --- | --- | --- |
-| How would a purchase debit the wallet if two requests race or one is retried? | The internal spend path already checks funds atomically. Keep that guard and define a stable purchase identity so retrying a request cannot debit twice. | Who may initiate a purchase, how the purchase ID is supplied, and what callers receive for insufficient funds or a conflicting replay. |
-| How would a refund credit the wallet without returning more than was spent? | Link refunds to the original purchase and record each as a separate credit rather than rewriting the original debit. Make the refund idempotency check and cumulative refund limit part of the same local transaction. | Who may authorize a refund, whether partial refunds are allowed, and how the API responds to duplicate or concurrent refund requests. |
+A purchase is a `SPEND`: its wallet-scoped purchase ID identifies one debit. A conditional balance update prevents different purchases from overdrawing the same wallet. A return is a `PURCHASE_REFUND`: its own wallet-scoped ID identifies one credit and its stored `purchaseOperationId` binds it to the original debit on replay.
 
-These are design starting points, not implemented HTTP contracts. There are no public spend, refund or transaction-history routes.
+A pending reservation is recoverable by retrying the same ID. In one Mongo transaction, settlement verifies a successful spend for the same wallet and currency, advances its exact cumulative `refundedAmount` only if the previous total matches and the new total fits the debit, credits the wallet, appends the ledger posting, finalizes the refund and enqueues the credit event. Concurrent returns contend on the purchase document; a retried transaction sees the committed total. The original debit posting never changes. A rejected refund has no posting or event.
+
+The [loopback contract](../README.md#purchase-and-return-demo) authorizes purchases and returns with separate wallet-scoped fixture credentials. The returns operator stands in for a merchant that has approved a return; wallet accounting does not determine whether goods were actually returned. These are not production APIs.
 
 ## Context and deployment
 

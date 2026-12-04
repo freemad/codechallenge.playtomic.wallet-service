@@ -46,6 +46,13 @@ public class WalletOperationEntity implements IEntity<String> {
     @Setter
     String providerReference;
 
+    @NonFinal @Setter
+    String purchaseOperationId;
+
+    @NonFinal @Setter
+    @Field(targetType = FieldType.DECIMAL128)
+    BigDecimal refundedAmount;
+
     @Transient
     @NonFinal
     @Setter

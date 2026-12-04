@@ -17,6 +17,7 @@ public enum WalletOperationType {
     WALLET_OPERATION_TYPE_UNSPECIFIED(CommonParam.ENUM_UNSPECIFIED_VALUE, CommonParam.ENUM_UNSPECIFIED_NAME),
     WALLET_OPERATION_TYPE_TOP_UP((short) 1, "top_up"),
     WALLET_OPERATION_TYPE_SPEND((short) 2, "spend"),
+    WALLET_OPERATION_TYPE_PURCHASE_REFUND((short) 3, "purchase_refund"),
     WALLET_OPERATION_TYPE_ERROR(CommonParam.ENUM_ERROR_VALUE, CommonParam.ENUM_ERROR_NAME);
 
     private final short value;
@@ -28,6 +29,7 @@ public enum WalletOperationType {
         return switch (validate(this)) {
             case WALLET_OPERATION_TYPE_TOP_UP -> "TOP_UP";
             case WALLET_OPERATION_TYPE_SPEND -> "SPEND";
+            case WALLET_OPERATION_TYPE_PURCHASE_REFUND -> "PURCHASE_REFUND";
             default -> throw new IllegalStateException("Non-operational wallet operation type");
         };
     }
@@ -49,4 +51,3 @@ public enum WalletOperationType {
         return EnumLookup.find(values(), type -> type.name.equals(name), "Unknown WalletOperationType name: " + name);
     }
 }
-

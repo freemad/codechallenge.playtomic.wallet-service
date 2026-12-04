@@ -12,6 +12,7 @@ public enum WalletOperationMongoType {
     UNSPECIFIED(CommonParam.ENUM_UNSPECIFIED_VALUE, CommonParam.ENUM_UNSPECIFIED_NAME),
     TOP_UP(1, "top_up"),
     SPEND(2, "spend"),
+    PURCHASE_REFUND(3, "purchase_refund"),
     ERROR(CommonParam.ENUM_ERROR_VALUE, CommonParam.ENUM_ERROR_NAME);
 
     private final int value;

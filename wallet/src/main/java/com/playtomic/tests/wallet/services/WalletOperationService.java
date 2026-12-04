@@ -28,6 +28,7 @@ import static com.playtomic.tests.common.utils.ExceptionNormalizer.hasErrorCode;
 import static com.playtomic.tests.common.utils.ExceptionNormalizer.normalize;
 import static com.playtomic.tests.wallet.enums.WalletErrorCode.BALANCE_UPDATE_NOT_MATCHED;
 import static com.playtomic.tests.wallet.enums.WalletOperationStatus.*;
+import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_PURCHASE_REFUND;
 import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_SPEND;
 import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_TOP_UP;
 
@@ -118,13 +119,15 @@ public class WalletOperationService {
                     && operation.getStatus() == WALLET_OPERATION_STATUS_PENDING;
             boolean credit = operation.getType() == WALLET_OPERATION_TYPE_TOP_UP
                     && operation.getStatus() == WALLET_OPERATION_STATUS_RECEIPT_RECORDED;
-            if (!debit && !credit) {
+            boolean refund = operation.getType() == WALLET_OPERATION_TYPE_PURCHASE_REFUND
+                    && operation.getStatus() == WALLET_OPERATION_STATUS_PENDING;
+            if (!debit && !credit && !refund) {
                 return Mono.just(new Transition(operation, false));
             }
             return entityService.findById(operation.getWalletId())
                     .filter(wallet -> wallet.getCurrency().equals(operation.getCurrency()))
-                    .flatMap(wallet -> applyToWallet(operation, wallet, debit))
-                    .switchIfEmpty(Mono.defer(() -> debit ? finish(operation, WALLET_OPERATION_STATUS_WALLET_UNAVAILABLE, null)
+                    .flatMap(wallet -> refund ? applyRefund(operation, wallet) : applyToWallet(operation, wallet, debit))
+                    .switchIfEmpty(Mono.defer(() -> !credit ? finish(operation, WALLET_OPERATION_STATUS_WALLET_UNAVAILABLE, null)
                             : Mono.error(() -> normalize(new IllegalStateException(
                             "Recorded payment wallet or currency unavailable")))))
                     .map(updated -> new Transition(updated, true));
@@ -167,6 +170,12 @@ public class WalletOperationService {
                 }).then();
     }
 
+    private Mono<WalletOperationModel> applyRefund(WalletOperationModel refund, WalletModel wallet) {
+        return operationEntityService.claimRefund(refund).flatMap(allowed -> allowed
+                ? applyToWallet(refund, wallet, false)
+                : finish(refund, WALLET_OPERATION_STATUS_REFUND_NOT_ALLOWED, null));
+    }
+
     private Mono<WalletOperationModel> applyToWallet(WalletOperationModel operation, WalletModel wallet,
                                                      boolean debit) {
         BigDecimal amount = operation.getAmount();
@@ -174,7 +183,8 @@ public class WalletOperationService {
             return finish(operation, WALLET_OPERATION_STATUS_INSUFFICIENT_FUNDS, null);
         }
         BigDecimal delta = debit ? amount.negate() : amount;
-        var capacity = debit ? checkCapacity(wallet.getId(), wallet.getBalance().add(delta)) : Mono.<Void>empty();
+        var capacity = operation.getType() == WALLET_OPERATION_TYPE_TOP_UP ? Mono.<Void>empty()
+                : checkCapacity(wallet.getId(), wallet.getBalance().add(delta));
         return capacity.then(Mono.defer(() -> entityService.incrementBalance(wallet, delta, debit ? Optional.of(amount) : Optional.empty())))
                 .switchIfEmpty(Mono.error(() -> new BusinessException(BALANCE_UPDATE_NOT_MATCHED)))
                 .flatMap(updated -> finish(operation, WALLET_OPERATION_STATUS_SUCCEEDED, updated.getBalance())

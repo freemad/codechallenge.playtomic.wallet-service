@@ -9,7 +9,7 @@ A player can look up an existing wallet and top it up by credit card. The wallet
 | Why Java 25 rather than Java 17? | Use Java 25, the latest LTS. | It provides a newer maintenance baseline and access to language and runtime improvements. Reviewers need JDK 25 to build; security still depends on regular patching. |
 | Why use reactive I/O? | Use WebFlux, WebClient and reactive MongoDB. | Requests can wait on the database or payment provider without holding a thread per wait. That suits concurrent I/O, but adds complexity and does not by itself prove higher throughput. |
 | Where is extra design effort worthwhile? | Make top-up safe to replay and keep recovery, event delivery and auditing opt-in. | Durable idempotency and receipt recording address concrete payment failures. The optional workers show how to handle operational cases without being required for a normal top-up. |
-| Should the submission add spending or refund endpoints? | Keep the public wallet operations focused on lookup and card top-up. | Spending and refunds are interview discussion topics. The submission goes deeper on the required flow rather than adding API contracts the exercise does not ask for. |
+| Should the submission add spending or refund endpoints? | Keep them out of the default API; provide a separately enabled loopback demo. | The original exercise asks about spending and returns in the interview. The demo shows how a wallet purchase can be partially refunded without reversing a card top-up. |
 
 See the [architecture rationale and interview questions](docs/SAD.md#design-rationale).
 
@@ -74,8 +74,16 @@ For process death, a MongoDB election and scheduled settlement **after the recei
 | `GET /api/v1/wallets/{id}` | Default and demo | Returns ID, balance and currency under `result`; missing wallet → 404. Lookup never provisions a wallet. |
 | `POST /api/v1/wallets/{id}/top-ups` | Loopback demo only | Requires one `Idempotency-Key`, amount, currency, provider and the synthetic card. Only `result.status: succeeded` confirms credit. |
 | `GET /api/v1/wallets/payment-providers` | Loopback demo only | Lists enabled top-up providers, not provider health. Only Stripe is wired for wallet charges. |
+| `PUT /api/v1/wallets/{id}/purchases/{purchaseId}` | Purchase demo only | Debits the wallet once per purchase ID; requires the shopper bearer token. |
+| `PUT /api/v1/wallets/{id}/purchases/{purchaseId}/refunds/{refundId}` | Purchase demo only | Credits a full or partial return against that successful debit; requires the returns operator bearer token. |
 
-Spending and refunding purchases are interview discussion topics, not required HTTP routes. Spending exists internally; there is no public spend, refund or transaction-history API. The simulator demonstrates the provider boundary, not live payment processing or production authorization.
+### Purchase and return demo
+
+![A €10 purchase takes a €12 wallet to €2. A €3 return brings it to €5. Neither a replay nor a rejected €8 return moves money. Returning the remaining €7 restores €12.](docs/purchase-return.svg)
+
+The purchase routes are absent by default, including when only the top-up demo is enabled. For a local run, use profile `local-top-up`, `server.address=127.0.0.1`, `wallet.purchase.http.enabled=true` and `wallet.purchase.http.wallet-id` set to an existing fixture wallet. Set `wallet.purchase.http.spend-token` and `wallet.purchase.http.refund-token` to **distinct**, randomly generated URL-safe secrets (32–128 characters, e.g. from `openssl rand -hex 32`). Do not commit them, expose the listener through a proxy, or use these fixture credentials in production.
+
+Both routes take JSON such as `{"amount":3.50,"currency":"EUR"}` and one `Authorization: Bearer <token>` header. Use the **same path and body on retry**; the path IDs, not an extra header, identify the operations. Purchase IDs, refund IDs and existing mutation keys must be distinct within a wallet. A replay returns the recorded result, including its balance at settlement. Conflicting reuse returns 409; missing/wrong credentials or wallet scope return 403. Insufficient funds, a missing/unsuccessful purchase, or exceeding its remaining refundable amount produce a recorded 422 result with no posting. Invalid money or currency returns 400. Neither route takes a card or contacts a provider. There is no customer transaction-history endpoint.
 
 ## System architecture
 

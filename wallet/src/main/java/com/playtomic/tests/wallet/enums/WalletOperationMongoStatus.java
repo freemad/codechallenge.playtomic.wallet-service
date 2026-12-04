@@ -18,6 +18,7 @@ public enum WalletOperationMongoStatus {
     PAYMENT_REJECTED(6, "payment_rejected"),
     PROVIDER_UNAVAILABLE(7, "provider_unavailable"),
     WALLET_UNAVAILABLE(8, "wallet_unavailable"),
+    REFUND_NOT_ALLOWED(9, "refund_not_allowed"),
     ERROR(CommonParam.ENUM_ERROR_VALUE, CommonParam.ENUM_ERROR_NAME);
 
     private final int value;

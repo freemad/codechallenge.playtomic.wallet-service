@@ -33,6 +33,7 @@ import java.util.function.Function;
 
 import static com.playtomic.tests.wallet.configs.WalletPaymentProviderProps.STRIPE;
 import static com.playtomic.tests.wallet.enums.WalletOperationStatus.*;
+import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_PURCHASE_REFUND;
 import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_SPEND;
 import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERATION_TYPE_TOP_UP;
 import static com.playtomic.tests.wallet.exceptions.WalletMutationException.Reason.*;
@@ -90,6 +91,19 @@ public class WalletMutationService {
                         execute(request(walletId, key, amount, currency, WALLET_OPERATION_TYPE_SPEND, null), reserved -> apply(reserved.getId())))));
     }
 
+    /** Credits a full or partial return against a prior spend; neither first execution nor replay calls a provider. */
+    public Mono<Outcome<WalletOperationModel, Error>> refundPurchase(String walletId, String purchaseId, String refundId,
+                                                                     BigDecimal amount, String currency) {
+        return outcomeHandler.mutation(metrics.mutation(WALLET_OPERATION_TYPE_PURCHASE_REFUND, Mono.defer(() -> {
+            var refund = request(walletId, refundId, amount, currency, WALLET_OPERATION_TYPE_PURCHASE_REFUND, null);
+            if (purchaseId == null || purchaseId.isBlank() || !StandardCharsets.UTF_8.newEncoder().canEncode(purchaseId)) {
+                throw invalid("Purchase ID is required");
+            }
+            refund.setPurchaseOperationId(operationId(walletId, purchaseId));
+            return execute(refund, reserved -> apply(reserved.getId()));
+        })));
+    }
+
     private Mono<WalletOperationModel> execute(WalletOperationModel request,
                                                Function<WalletOperationModel, Mono<WalletOperationModel>> onReserved) {
         String id = request.getId();
@@ -128,7 +142,8 @@ public class WalletMutationService {
         }
         REPLAY.operation(existing.getId()).addKeyValue("status", existing.getStatus().getName()).log();
         if (existing.getStatus() == WALLET_OPERATION_STATUS_RECEIPT_RECORDED
-                || (existing.getType() == WALLET_OPERATION_TYPE_SPEND && existing.getStatus() == WALLET_OPERATION_STATUS_PENDING)) {
+                || ((existing.getType() == WALLET_OPERATION_TYPE_SPEND || existing.getType() == WALLET_OPERATION_TYPE_PURCHASE_REFUND)
+                && existing.getStatus() == WALLET_OPERATION_STATUS_PENDING)) {
             return apply(existing.getId());
         }
         return Mono.just(existing);

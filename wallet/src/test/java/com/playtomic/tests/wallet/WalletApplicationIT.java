@@ -65,7 +65,10 @@ import static com.playtomic.tests.wallet.enums.WalletOperationType.WALLET_OPERAT
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "wallet.purchase.http.enabled=true", "wallet.purchase.http.wallet-id=purchase-demo",
+        "wallet.purchase.http.spend-token=" + WalletApplicationIT.SHOPPER,
+        "wallet.purchase.http.refund-token=" + WalletApplicationIT.RETURNS})
 @AutoConfigureWebTestClient(timeout = "PT15S")
 @ActiveProfiles({"test", "local-top-up"})
 @Import(WalletApplicationIT.MongoConfiguration.class)
@@ -117,6 +120,45 @@ class WalletApplicationIT {
     private static final String WALLETS_PATH = "/api/v1/wallets";
     private static final String LOOKUP_PATH = WALLETS_PATH + "/{id}";
     private static final String TOP_UP_PATH = LOOKUP_PATH + "/top-ups";
+    static final String SHOPPER = "synthetic-shopper-credential-for-tests";
+    static final String RETURNS = "synthetic-returns-credential-for-tests";
+
+    @Test
+    void purchaseAndPartialReturnRequireTheirOwnCredentialsEvenOnReplay() {
+        String path = WALLETS_PATH + "/purchase-demo/purchases/order-17";
+        String refund = path + "/refunds/return-1";
+        seedWallet("purchase-demo", "12").block(DEADLINE);
+        putMoney(path, RETURNS, "10").expectStatus().isForbidden();
+        putMoney(path, SHOPPER, "10").expectStatus().isOk().expectBody().jsonPath("$.result.operationType").isEqualTo("spend");
+        putMoney(refund, RETURNS, "3").expectStatus().isOk().expectBody().jsonPath("$.result.operationType").isEqualTo("purchase_refund");
+        putMoney(refund, SHOPPER, "3").expectStatus().isForbidden();
+        putMoney(refund, RETURNS, "3.00").expectStatus().isOk().expectBody().jsonPath("$.result.resultingBalance").isEqualTo(5);
+        putMoney(refund.replace("order-17", "other"), RETURNS, "3").expectStatus().isEqualTo(409);
+        putMoney(path + "/refunds/too-large", RETURNS, "8").expectStatus().isEqualTo(422);
+        putMoney(path + "/refunds/rest", RETURNS, "7").expectStatus().isOk();
+        putMoney(path, SHOPPER, "10").expectStatus().isOk().expectBody().jsonPath("$.result.resultingBalance").isEqualTo(2);
+        putMoney(path.replace("purchase-demo", "other-wallet"), SHOPPER, "10").expectStatus().isForbidden();
+        checkCommittedBalance("purchase-demo", "12", "0", 3).block(DEADLINE);
+        verifyNoInteractions(stripe);
+    }
+
+    private WebTestClient.ResponseSpec putMoney(String path, String token, String amount) {
+        return webClient.put().uri(path).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"amount\":" + amount + ",\"currency\":\"EUR\"}").exchange();
+    }
+
+    @Test
+    void concurrentPartialRefundsCannotExceedThePurchase() {
+        String wallet = "refund-race";
+        seedWallet(wallet, "10").then(mutations.spend(wallet, "order", BigDecimal.TEN, "EUR")).block(DEADLINE);
+        var statuses = Flux.just("return-a", "return-b").flatMap(id -> mutations.refundPurchase(wallet, "order", id,
+                        new BigDecimal("6"), "EUR")).map(WalletApplicationIT::successfulResult)
+                .map(WalletOperationModel::getStatus).collectList().block(DEADLINE);
+        assertThat(statuses).containsExactlyInAnyOrder(WALLET_OPERATION_STATUS_SUCCEEDED, WALLET_OPERATION_STATUS_REFUND_NOT_ALLOWED);
+        checkCommittedBalance(wallet, "6", "-4", 2).block(DEADLINE);
+        assertThat(outboxCount(wallet, 1).block(DEADLINE)).isEqualTo(1L);
+        verifyNoInteractions(stripe);
+    }
 
     @Test
     void listsOnlyActiveWalletTopUpProviders() {

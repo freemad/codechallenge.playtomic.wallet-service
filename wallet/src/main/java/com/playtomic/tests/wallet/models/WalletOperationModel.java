@@ -36,6 +36,10 @@ public class WalletOperationModel implements IModel {
     @lombok.experimental.NonFinal
     @lombok.Setter
     String providerReference;
+    @lombok.experimental.NonFinal @lombok.Setter
+    String purchaseOperationId;
+    @lombok.experimental.NonFinal @lombok.Setter
+    BigDecimal refundedAmount;
 
     /** Returns the provider identifier, defaulting legacy top-ups without a provider to Stripe. */
     public String getProvider() {
@@ -48,6 +52,7 @@ public class WalletOperationModel implements IModel {
                 && type == request.type
                 && amount.compareTo(request.amount) == 0
                 && currency.equals(request.currency)
+                && Objects.equals(purchaseOperationId, request.purchaseOperationId)
                 && Objects.equals(getProvider(), request.getProvider());
     }
 }
