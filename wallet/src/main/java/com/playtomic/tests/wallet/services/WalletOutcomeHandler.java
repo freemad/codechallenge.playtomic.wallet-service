@@ -9,6 +9,7 @@ import com.playtomic.tests.wallet.models.WalletModel;
 import com.playtomic.tests.wallet.models.WalletOperationModel;
 import com.playtomic.tests.wallet.observability.WalletLogEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.web.ErrorResponse;
 import reactor.core.publisher.Mono;
 
 /** Prepares business results without changing wallet operation state. */
@@ -37,10 +38,10 @@ public class WalletOutcomeHandler {
     private static <T> Mono<Outcome<T, Error>> prepare(Mono<T> result) {
         return result.<Outcome<T, Error>>map(Outcome::success)
                 .onErrorResume(Exception.class, failure -> {
-                    if (ExceptionNormalizer.mustPropagate(failure)
-                            || !(ExceptionNormalizer.normalize(failure) instanceof BusinessException business)) {
+                    if (failure instanceof ErrorResponse || ExceptionNormalizer.mustPropagate(failure)) {
                         return Mono.error(failure);
                     }
+                    BusinessException business = ExceptionNormalizer.normalize(failure);
                     Error error = business.toError();
                     if (!(business.getErrorCode() instanceof WalletErrorCode)) {
                         // Keep infrastructure diagnostics in the cause, not in the result message.

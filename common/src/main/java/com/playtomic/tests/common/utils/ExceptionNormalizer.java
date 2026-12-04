@@ -44,10 +44,13 @@ public final class ExceptionNormalizer {
      * Adapts reactive failures without converting JVM Errors into recoverable business exceptions.
      *
      * @param error original failure
-     * @return normalized exception, or the original Error
+     * @return the original control-flow or fatal signal, otherwise a classified business exception
      */
     public static Throwable normalize(Throwable error) {
-        return error instanceof Exception exception ? normalize(exception) : error;
+        if (!(error instanceof Exception exception) || mustPropagate(error)) {
+            return error;
+        }
+        return normalize(exception);
     }
 
     /**
@@ -56,7 +59,7 @@ public final class ExceptionNormalizer {
      * @param error original exception
      * @param fallbackCode code for failures without a more specific classification
      * @param context operation that failed, or an empty string
-     * @return business exception, or the unchanged business, transport or control-flow exception
+     * @return the existing business exception or a new one retaining the cause
      */
     public static BusinessException normalize(Exception error, IErrorCode fallbackCode, String context) {
         String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();

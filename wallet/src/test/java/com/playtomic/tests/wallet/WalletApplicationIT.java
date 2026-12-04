@@ -843,8 +843,7 @@ class WalletApplicationIT {
         @Bean
         @ServiceConnection
         MongoDBContainer mongoContainer() {
-            return new MongoDBContainer(System.getProperty("wallet.test.mongo.image", "mongo:8.3.2-noble"))
-                    .withReplicaSet();
+            return WalletTestContainers.mongoReplicaSet();
         }
     }
 }
