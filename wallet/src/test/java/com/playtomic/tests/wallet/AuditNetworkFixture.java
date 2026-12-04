@@ -23,8 +23,7 @@ class AuditNetworkFixture {
 
     @Bean
     MongoDBContainer auditMongo(Network network) {
-        return new MongoDBContainer(System.getProperty("wallet.test.mongo.image", "mongo:8.3.2-noble"))
-                .withReplicaSet().withNetwork(network).withNetworkAliases("audit-mongo");
+        return WalletTestContainers.mongoReplicaSet().withNetwork(network).withNetworkAliases("audit-mongo");
     }
 
     @Bean
@@ -48,6 +47,6 @@ class AuditNetworkFixture {
     @Bean
     @ServiceConnection
     KafkaContainer auditBroker() {
-        return new KafkaContainer(System.getProperty("wallet.test.kafka.image", "apache/kafka-native:4.0.0"));
+        return WalletTestContainers.kafkaBroker();
     }
 }

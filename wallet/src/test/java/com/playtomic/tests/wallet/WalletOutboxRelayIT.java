@@ -147,14 +147,13 @@ class WalletOutboxRelayIT {
         @Bean
         @ServiceConnection
         MongoDBContainer mongoContainer() {
-            return new MongoDBContainer(System.getProperty("wallet.test.mongo.image", "mongo:8.3.2-noble"))
-                    .withReplicaSet();
+            return WalletTestContainers.mongoReplicaSet();
         }
 
         @Bean
         @ServiceConnection
         KafkaContainer kafkaContainer() {
-            return new KafkaContainer(System.getProperty("wallet.test.kafka.image", "apache/kafka-native:4.0.0"));
+            return WalletTestContainers.kafkaBroker();
         }
 
         @Bean
