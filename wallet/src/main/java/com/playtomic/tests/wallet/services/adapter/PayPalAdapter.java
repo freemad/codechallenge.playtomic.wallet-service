@@ -6,6 +6,7 @@ import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.common.utils.ExceptionNormalizer;
 import com.playtomic.tests.wallet.dtos.FixtureWire.Amount;
 import com.playtomic.tests.wallet.dtos.FixtureWire.Create;
+import com.playtomic.tests.wallet.dtos.FixtureWire.Capture;
 import com.playtomic.tests.wallet.dtos.FixtureWire.Unit;
 import com.playtomic.tests.wallet.models.CardChargeModel;
 import com.playtomic.tests.wallet.models.PayPalOrder;
@@ -20,7 +21,9 @@ import reactor.core.publisher.Mono;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.regex.Pattern;
+
+import static com.playtomic.tests.wallet.constants.FixtureCaptureParam.ID_PATTERN;
+import static com.playtomic.tests.wallet.constants.PayPalParam.*;
 
 /**
  * Creates and captures EUR orders with PayPal.
@@ -28,13 +31,6 @@ import java.util.regex.Pattern;
 @Service
 @RequiredArgsConstructor
 public final class PayPalAdapter implements IPaymentProviderAdapter {
-    private static final String CURRENCY = "EUR";
-    private static final BigDecimal AMOUNT_LIMIT = new BigDecimal("10000000000");
-    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
-    public static final String UNPROCESSABLE_ENTITY = "UNPROCESSABLE_ENTITY";
-    public static final String INSTRUMENT_DECLINED = "INSTRUMENT_DECLINED";
-    public static final String CAPTURE = "CAPTURE";
-
     private final PayPalClient client;
 
     @Override
@@ -58,15 +54,15 @@ public final class PayPalAdapter implements IPaymentProviderAdapter {
         return Mono.defer(() -> {
             if (amount == null || amount.signum() <= 0
                     || amount.compareTo(AMOUNT_LIMIT) >= 0
-                    || amount.stripTrailingZeros().scale() > 2) {
+                    || amount.stripTrailingZeros().scale() > AMOUNT_SCALE) {
                 return Mono.error(new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION,
                         "PayPal requires a positive EUR amount with at most two decimals"));
             }
-            String value = amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString();
+            String value = amount.setScale(AMOUNT_SCALE, RoundingMode.UNNECESSARY).toPlainString();
             var request = new Create(CAPTURE, List.of(new Unit(new Amount(CURRENCY, value))));
             return client.create(request).<PayPalOrder>handle((body, sink) -> {
                 String id = body.id();
-                if (!ID.matcher(id).matches() || !PayPalOrderState.APPROVED.wireValue().equals(body.status())) {
+                if (!ID_PATTERN.matcher(id).matches() || !PayPalOrderState.APPROVED.wireValue().equals(body.status())) {
                     sink.error(new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION,
                             "Invalid PayPal order response"));
                     return;
@@ -80,32 +76,26 @@ public final class PayPalAdapter implements IPaymentProviderAdapter {
      * Captures the previously created PayPal order and interprets the provider result.
      */
     private Mono<ProviderPaymentResult> captureOrder(PayPalOrder order) {
-        if (order == null) {
-            return Mono.error(() -> ExceptionNormalizer.normalize(new IllegalArgumentException("A PayPal order is required")));
-        }
-        return Mono.defer(() -> client.capture(order.getId()).<ProviderPaymentResult>handle((response, sink) -> {
-            if (response.unprocessable()) {
-                if (UNPROCESSABLE_ENTITY.equals(response.name()) && INSTRUMENT_DECLINED.equals(response.issue())) {
-                    sink.next(ProviderPaymentResult.declined());
-                    return;
-                }
-                sink.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION,
-                        "PayPal capture could not be confirmed"));
-                return;
-            }
-            String id = response.captureId();
-            if (!order.getId().equals(response.orderId())
-                    || !PayPalOrderState.COMPLETED.wireValue().equals(response.status())
-                    || !ID.matcher(id).matches()
-                    || order.getId().equals(id)
-                    || !PayPalOrderState.COMPLETED.wireValue().equals(response.captureStatus())
-                    || !CURRENCY.equals(response.amount().currency())
-                    || !order.getAmount().equals(response.amount().value())) {
-                sink.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Invalid PayPal capture receipt"));
-                return;
-            }
-            sink.next(ProviderPaymentResult.approved(id));
-        })).onErrorMap(ExceptionNormalizer::normalize);
+        return client.capture(order.getId()).map(response -> classifyCapture(order, response));
     }
 
+    private static ProviderPaymentResult classifyCapture(PayPalOrder order, Capture response) {
+        if (response.unprocessable()) {
+            if (UNPROCESSABLE_ENTITY.equals(response.name()) && INSTRUMENT_DECLINED.equals(response.issue())) {
+                return ProviderPaymentResult.declined();
+            }
+            throw new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "PayPal capture could not be confirmed");
+        }
+        String id = response.captureId();
+        if (!order.getId().equals(response.orderId())
+                || !PayPalOrderState.COMPLETED.wireValue().equals(response.status())
+                || !ID_PATTERN.matcher(id).matches()
+                || order.getId().equals(id)
+                || !PayPalOrderState.COMPLETED.wireValue().equals(response.captureStatus())
+                || !CURRENCY.equals(response.amount().currency())
+                || !order.getAmount().equals(response.amount().value())) {
+            throw new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Invalid PayPal capture receipt");
+        }
+        return ProviderPaymentResult.approved(id);
+    }
 }

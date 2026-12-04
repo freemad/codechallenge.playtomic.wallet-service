@@ -22,7 +22,7 @@ import java.time.Instant;
 @Document("wallet_audit_schedule")
 public class WalletAuditScheduleEntity implements IEntity<String> {
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 545247057237708288L;
 
     @MongoId
     String id;

@@ -4,6 +4,7 @@ import com.mongodb.MongoCommandException;
 import com.playtomic.tests.common.enums.CommonErrorCode;
 import com.playtomic.tests.common.exceptions.BusinessException;
 import com.playtomic.tests.common.utils.UuidV7Generator;
+import com.playtomic.tests.wallet.entities.WalletAuditAlertOutboxEntity;
 import com.playtomic.tests.wallet.entities.WalletAuditScheduleEntity;
 import com.playtomic.tests.wallet.entities.WalletEntity;
 import com.playtomic.tests.wallet.entities.WalletLedgerEntity;
@@ -37,24 +38,24 @@ import static org.springframework.data.domain.Sort.Direction.ASC;
 @Repository
 @RequiredArgsConstructor
 public class WalletAuditMongoOperations {
-    private static final String ALERTS = "wallet_audit_alert_outbox";
     private static final String SNAPSHOT_TOO_OLD = "SnapshotTooOld";
     private static final String EXPIRED_REASON = "snapshot_too_old";
-    private final ReactiveMongoOperations mongo;
+    private final ReactiveMongoOperations mongoOps;
 
     /**
      * Ensures the indexes used to claim cutoff audits and discrepancy alerts.
      */
     public Mono<String> indexes() {
-        return mongo.indexOps(WalletLedgerEntity.class)
+        return mongoOps.indexOps(WalletLedgerEntity.class)
                 .createIndex(new Index()
                         .on("walletId", ASC)
-                        .on("sequence", ASC).unique())
-                .then(mongo.indexOps(WalletAuditScheduleEntity.class)
+                        .on("sequence", ASC)
+                        .unique())
+                .then(mongoOps.indexOps(WalletAuditScheduleEntity.class)
                         .createIndex(new Index()
                                 .on("blocked", ASC)
                                 .on("nextCutoff", ASC)))
-                .then(mongo.indexOps(ALERTS)
+                .then(mongoOps.indexOps(WalletAuditAlertOutboxEntity.class)
                         .createIndex(new Index()
                                 .on("publishedAt", ASC)
                                 .on("availableAt", ASC)));
@@ -68,7 +69,7 @@ public class WalletAuditMongoOperations {
                         .and("nextCutoff").lte(now)
                         .and("availableAt").lte(now))
                 .with(Sort.by("nextCutoff", "id"));
-        return mongo.findAndModify(query,
+        return mongoOps.findAndModify(query,
                 claimUpdate(now, lease),
                 FindAndModifyOptions.options().returnNew(true),
                 WalletAuditScheduleEntity.class);
@@ -86,7 +87,7 @@ public class WalletAuditMongoOperations {
                 .append("maxTimeMS", 15000)
                 .append("readConcern", new Document("level", "snapshot")
                         .append("atClusterTime", timestamp));
-        return mongo.executeCommand(command)
+        return mongoOps.executeCommand(command)
                 .onErrorResume(WalletAuditMongoOperations::snapshotExpired,
                         e -> Mono.empty()).handle((result, sink) -> {
                     var batch = result.get("cursor", Document.class)
@@ -95,7 +96,7 @@ public class WalletAuditMongoOperations {
                         sink.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Missing cut-off wallet snapshot"));
                         return;
                     }
-                    sink.next(mongo.getConverter().read(WalletEntity.class, batch.getFirst()));
+                    sink.next(mongoOps.getConverter().read(WalletEntity.class, batch.getFirst()));
                 });
     }
 
@@ -103,7 +104,7 @@ public class WalletAuditMongoOperations {
      * Streams postings in the interval (after, through] for this wallet.
      */
     public Flux<WalletLedgerEntity> postings(String walletId, long after, long through) {
-        return mongo.find(Query.query(Criteria.where("walletId").is(walletId)
+        return mongoOps.find(Query.query(Criteria.where("walletId").is(walletId)
                         .and("sequence").gt(after).lte(through))
                 .with(Sort.by("sequence")), WalletLedgerEntity.class);
     }
@@ -146,7 +147,7 @@ public class WalletAuditMongoOperations {
      * Records the audited balance and sequence without replacing the wallet's live balance.
      */
     public Mono<Void> checkpoint(WalletAuditScheduleEntity claim, long sequence, BigDecimal balance, Instant now) {
-        return mongo.updateFirst(Query.query(Criteria.where("id").is(claim.getId())), new Update()
+        return mongoOps.updateFirst(Query.query(Criteria.where("id").is(claim.getId())), new Update()
                         .set("auditedLedgerSequence", sequence)
                         .set("calculatedBalance", new Decimal128(balance))
                         .set("calculationTimestamp", now)
@@ -178,10 +179,11 @@ public class WalletAuditMongoOperations {
      * Leases an unpublished discrepancy alert for delivery.
      */
     public Mono<AuditAlertClaim> claimAlert(Instant now, Duration lease) {
-        return mongo.findAndModify(Query.query(Criteria.where("publishedAt").isNull()
+        // Read BSON here: a missing eventType is legacy, but an explicit null is invalid.
+        return mongoOps.findAndModify(Query.query(Criteria.where("publishedAt").isNull()
                                         .and("availableAt").lte(now))
                                 .with(Sort.by("availableAt")), claimUpdate(now, lease),
-                        FindAndModifyOptions.options().returnNew(true), Document.class, ALERTS)
+                        FindAndModifyOptions.options().returnNew(true), Document.class, WalletAuditAlertOutboxEntity.COLLECTION)
                 .map(row -> new AuditAlertClaim(row.getString("_id"),
                         row.getString("token"), WalletAuditAlertType.fromRow(row)));
     }
@@ -190,10 +192,10 @@ public class WalletAuditMongoOperations {
      * Returns false when a replacement owner or earlier acknowledgment invalidated the claim.
      */
     public Mono<Boolean> acknowledge(AuditAlertClaim claim) {
-        return mongo.updateFirst(Query.query(Criteria.where("_id").is(claim.id())
+        return mongoOps.updateFirst(Query.query(Criteria.where("_id").is(claim.id())
                                 .and("token").is(claim.token())),
                         new Update().currentDate("publishedAt")
-                                .unset("token"), ALERTS)
+                                .unset("token"), WalletAuditAlertOutboxEntity.class)
                 .map(result -> result.getModifiedCount() == 1);
     }
 
@@ -211,16 +213,14 @@ public class WalletAuditMongoOperations {
                 .and("token").is(claim.getToken())
                 .and("nextCutoff").is(claim.getNextCutoff())
                 .and("availableAt").gt(now);
-        return mongo.updateFirst(Query.query(criteria), update, WalletAuditScheduleEntity.class)
+        return mongoOps.updateFirst(Query.query(criteria), update, WalletAuditScheduleEntity.class)
                 .map(r -> r.getModifiedCount() == 1);
     }
 
     private Mono<Void> enqueue(Document evidence, WalletAuditAlertType kind, Instant now) {
-        var alert = new Document("_id", evidence.getString("_id"))
-                .append("eventType", kind.eventType)
-                .append("availableAt", Date.from(now));
-        return mongo.insert(evidence, "wallet_balance_audit")
-                .then(mongo.insert(alert, ALERTS))
+        var alert = WalletAuditAlertOutboxEntity.pending(evidence.getString("_id"), kind, now);
+        return mongoOps.insert(evidence, "wallet_balance_audit")
+                .then(mongoOps.insert(alert))
                 .then();
     }
 
