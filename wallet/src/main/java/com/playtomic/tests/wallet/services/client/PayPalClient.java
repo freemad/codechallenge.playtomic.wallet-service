@@ -20,6 +20,9 @@ import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
 
+import static com.playtomic.tests.wallet.constants.FixtureCaptureParam.*;
+import static com.playtomic.tests.wallet.constants.PayPalParam.*;
+
 /**
  * Creates and captures orders through the configured PayPal endpoints.
  */
@@ -39,7 +42,7 @@ public final class PayPalClient {
     public Mono<Created> create(Create request) {
         return Mono.defer(() -> http.post(settings.getOrdersUri(), request, HttpStatus.CREATED, null))
                 .mapNotNull(ResponseEntity::getBody)
-                .map(body -> new Created(text(body, "id"), text(body, "status")))
+                .map(body -> new Created(text(body, ID), text(body, STATUS)))
                 .onErrorMap(ExceptionNormalizer::normalize);
     }
 
@@ -62,31 +65,28 @@ public final class PayPalClient {
             return Mono.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Invalid PayPal order ID"));
         }
         var uri = UriComponentsBuilder.fromUri(settings.getOrdersUri())
-                .pathSegment(UriUtils.encodePathSegment(orderId, StandardCharsets.UTF_8), "capture")
+                .pathSegment(UriUtils.encodePathSegment(orderId, StandardCharsets.UTF_8), CAPTURE_PATH)
                 .build(true).toUri();
         return http.post(uri, null, HttpStatus.CREATED, HttpStatus.UNPROCESSABLE_CONTENT)
-                .handle((response, sink) -> {
-                    var body = response.getBody();
-                    var units = body.path("purchase_units");
-                    var captures = units.path(0).path("payments").path("captures");
-                    boolean rejected = response.getStatusCode().equals(HttpStatus.UNPROCESSABLE_CONTENT);
-                    if (!rejected && (!units.isArray() || units.size() != 1 || !captures.isArray() || captures.size() != 1)) {
-                        sink.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION,
-                                "Invalid PayPal capture receipt"));
-                        return;
-                    }
-                    var capture = captures.path(0);
-                    var amount = capture.path("amount");
-                    sink.next(new Capture(rejected, text(body, "name"),
-                            text(body.path("details")
-                                    .path(0), "issue"),
-                            text(body, "id"),
-                            text(body, "status"),
-                            text(capture, "id"),
-                            text(capture, "status"),
-                            new Amount(text(amount, "currency_code"),
-                                    text(amount, "value"))));
-                });
+                .map(PayPalClient::decodeCapture);
+    }
+
+    private static Capture decodeCapture(ResponseEntity<JsonNode> response) {
+        var body = response.getBody();
+        if (body == null) {
+            throw new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Missing payment provider response");
+        }
+        var units = body.path(PURCHASE_UNITS);
+        var captures = units.path(0).path(PAYMENTS).path(CAPTURES);
+        boolean rejected = response.getStatusCode().equals(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (!rejected && (!units.isArray() || units.size() != 1 || !captures.isArray() || captures.size() != 1)) {
+            throw new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION, "Invalid PayPal capture receipt");
+        }
+        var capture = captures.path(0);
+        var amount = capture.path(AMOUNT);
+        return new Capture(rejected, text(body, NAME), text(body.path(DETAILS).path(0), ISSUE),
+                text(body, ID), text(body, STATUS), text(capture, ID), text(capture, STATUS),
+                new Amount(text(amount, CURRENCY_CODE), text(amount, VALUE)));
     }
 
     private static String text(JsonNode object, String field) {

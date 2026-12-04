@@ -13,6 +13,9 @@ import tools.jackson.databind.JsonNode;
 import java.util.Map;
 import java.util.Objects;
 
+import static com.playtomic.tests.wallet.constants.FixtureCaptureParam.*;
+import static com.playtomic.tests.wallet.constants.RedsysParam.*;
+
 /** Submits authorization envelopes to the configured Redsys endpoint. */
 @Component
 public final class RedsysClient {
@@ -28,21 +31,19 @@ public final class RedsysClient {
     public Mono<Envelope> authorize(Envelope envelope) {
         return Mono.defer(() -> http.post(settings.getAuthorizationUri(), envelope, HttpStatus.OK, null))
                 .map(response -> Objects.requireNonNull(response.getBody()))
-                .map(body -> new Envelope(text(body, "Ds_MerchantParameters"),
-                        text(body, "Ds_SignatureVersion"),
-                        text(body, "Ds_Signature")))
+                .map(body -> new Envelope(text(body, PARAMETERS), text(body, VERSION), text(body, SIGNATURE)))
                 .onErrorMap(ExceptionNormalizer::normalize);
     }
 
     public Mono<String> capture(String order, String code) {
         var uri = org.springframework.web.util.UriComponentsBuilder.fromUri(settings.getAuthorizationUri())
-                .pathSegment("captures").build().toUri();
-        return http.post(uri, Map.of("order", order, "authorization", code), HttpStatus.CREATED, null)
+                .pathSegment(CAPTURES).build().toUri();
+        return http.post(uri, Map.of(CAPTURE_ORDER, order, CAPTURE_AUTHORIZATION, code), HttpStatus.CREATED, null)
                 .map(response -> {
                     var body = Objects.requireNonNull(response.getBody());
-                    String id = text(body, "id");
-                    if (!order.equals(text(body, "order")) || !"CAPTURED".equals(text(body, "status"))
-                            || !id.matches("[A-Za-z0-9_-]{1,128}") || id.equals(order) || id.equals(code)) {
+                    String id = text(body, ID);
+                    if (!order.equals(text(body, CAPTURE_ORDER)) || !CAPTURED.equals(text(body, STATUS))
+                            || !ID_PATTERN.matcher(id).matches() || id.equals(order) || id.equals(code)) {
                         throw new IllegalStateException("Invalid Redsys capture receipt");
                     }
                     return id;

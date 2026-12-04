@@ -3,6 +3,7 @@ package com.playtomic.tests.wallet.services.client;
 import com.playtomic.tests.common.contracts.StripeChargeEvidence;
 import com.playtomic.tests.common.utils.ExceptionNormalizer;
 import com.playtomic.tests.wallet.configs.WalletPaymentProviderProps;
+import com.playtomic.tests.wallet.constants.StripeParam;
 import com.playtomic.tests.wallet.dtos.StripeDtos.ChargeReceiptDto;
 import com.playtomic.tests.wallet.dtos.StripeDtos.ChargeRequestDto;
 import com.playtomic.tests.wallet.dtos.StripeDtos.RefundRequestDto;
@@ -23,7 +24,6 @@ import java.util.concurrent.TimeoutException;
 /** Calls the configured charge and refund endpoints and interprets Stripe responses. */
 @Component
 public final class StripeClient {
-    public static final String HTTP = "http";
     private final WalletPaymentProviderProps.Provider settings;
     private final WebClient webClient;
 
@@ -64,7 +64,7 @@ public final class StripeClient {
 
     private boolean supportsFixtureEvidence() {
         var uri = settings.getChargesUri();
-        return HTTP.equals(uri.getScheme())
+        return StripeParam.HTTP.equals(uri.getScheme())
                 && uri.getRawUserInfo() == null
                 && uri.getRawQuery() == null
                 && uri.getRawFragment() == null;

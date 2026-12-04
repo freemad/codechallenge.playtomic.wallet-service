@@ -2,6 +2,7 @@ package com.playtomic.tests.wallet.repositories;
 
 import com.playtomic.tests.wallet.entities.WalletEntity;
 import com.playtomic.tests.wallet.entities.WalletLedgerEntity;
+import lombok.RequiredArgsConstructor;
 import org.bson.types.Decimal128;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.ReactiveMongoOperations;
@@ -15,15 +16,11 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 @Repository
+@RequiredArgsConstructor
 class WalletBalanceMongoOperations implements IWalletBalanceMongoOperations {
     private static final String BALANCE = "balance";
 
-    private final ReactiveMongoOperations mongo;
-
-    /** Uses the supplied reactive MongoDB client for balance and posting updates. */
-    public WalletBalanceMongoOperations(ReactiveMongoOperations mongo) {
-        this.mongo = mongo;
-    }
+    private final ReactiveMongoOperations mongoOps;
 
     /** Applies the signed delta to a matching currency, subject to the optional minimum balance, and records the sequenced posting. */
     @Override
@@ -32,9 +29,9 @@ class WalletBalanceMongoOperations implements IWalletBalanceMongoOperations {
         return Mono.defer(() -> {
             var criteria = Criteria.where("id").is(id).and("currency").is(currency);
             minimumBalance.ifPresent(minimum -> criteria.and(BALANCE).gte(new Decimal128(minimum)));
-            return mongo.findAndModify(Query.query(criteria), new Update().inc(BALANCE, new Decimal128(delta)).inc("ledgerSequence", 1L),
+            return mongoOps.findAndModify(Query.query(criteria), new Update().inc(BALANCE, new Decimal128(delta)).inc("ledgerSequence", 1L),
                     FindAndModifyOptions.options().returnNew(true), WalletEntity.class)
-                    .flatMap(wallet -> mongo.insert(new WalletLedgerEntity(id + ":" + wallet.getLedgerSequence(), id,
+                    .flatMap(wallet -> mongoOps.insert(new WalletLedgerEntity(id + ":" + wallet.getLedgerSequence(), id,
                             wallet.getLedgerSequence(), currency, delta)).thenReturn(wallet));
         });
     }

@@ -28,14 +28,16 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
     private static final String WALLET_ID = "walletId";
     private static final String UPDATED_AT = "updatedAt";
 
-    private final ReactiveMongoOperations mongo;
+    private final ReactiveMongoOperations mongoOps;
     private final Mono<String> capacityIndex;
 
-    WalletOperationMongoOperations(ReactiveMongoOperations mongo) {
-        this.mongo = mongo;
+    WalletOperationMongoOperations(ReactiveMongoOperations mongoOps) {
+        this.mongoOps = mongoOps;
         this.capacityIndex = WalletWorkerParam.cacheSuccessfulIndex(
-                        Mono.defer(() -> mongo.indexOps(WalletOperationEntity.class)
-                                .createIndex(new Index().on(WALLET_ID, ASC).on(TYPE, ASC).on(STATUS, ASC))
+                        Mono.defer(() -> mongoOps.indexOps(WalletOperationEntity.class)
+                                .createIndex(new Index().on(WALLET_ID, ASC)
+                                        .on(TYPE, ASC)
+                                        .on(STATUS, ASC))
                                 .switchIfEmpty(Mono.error(() -> new IllegalStateException("Capacity index was not created")))))
                 .doOnError(ExceptionNormalizer::normalize);
     }
@@ -50,8 +52,11 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
      */
     @Override
     public Mono<String> ensureReconciliationIndex() {
-        return mongo.indexOps(WalletOperationEntity.class)
-                .createIndex(new Index().on(TYPE, ASC).on(STATUS, ASC).on(UPDATED_AT, ASC).on("_id", ASC));
+        return mongoOps.indexOps(WalletOperationEntity.class)
+                .createIndex(new Index().on(TYPE, ASC)
+                        .on(STATUS, ASC)
+                        .on(UPDATED_AT, ASC)
+                        .on("_id", ASC));
     }
 
     /**
@@ -60,7 +65,9 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
     @Override
     public Mono<WalletOperationEntity> transitionTopUp(String id, WalletOperationMongoStatus next,
                                                        WalletOperationMongoStatus... expected) {
-        var criteria = Criteria.where("id").is(id).and(TYPE).is(TOP_UP).and(STATUS).in(Arrays.asList(expected));
+        var criteria = Criteria.where("id").is(id)
+                .and(TYPE).is(TOP_UP)
+                .and(STATUS).in(Arrays.asList(expected));
         return Mono.defer(() -> update(criteria, changeStatus(next)));
     }
 
@@ -70,17 +77,23 @@ class WalletOperationMongoOperations implements IWalletOperationMongoOperations 
     @Override
     public Mono<WalletOperationEntity> finalizeOperation(String id, WalletOperationMongoStatus expected,
                                                          WalletOperationMongoStatus next, BigDecimal balance) {
-        var criteria = Criteria.where("id").is(id).and(STATUS).is(expected);
+        var criteria = Criteria.where("id").is(id)
+                .and(STATUS).is(expected);
         return Mono.defer(() -> update(criteria, changeStatus(next)
-                .set("resultingBalance", balance == null ? null : new Decimal128(balance))));
+                .set("resultingBalance", balance == null
+                        ? null
+                        : new Decimal128(balance))));
     }
 
     private static Update changeStatus(WalletOperationMongoStatus next) {
-        return new Update().set(STATUS, next).set(UPDATED_AT, Instant.now());
+        return new Update().set(STATUS, next)
+                .set(UPDATED_AT, Instant.now());
     }
 
     private Mono<WalletOperationEntity> update(Criteria criteria, Update update) {
-        return mongo.findAndModify(Query.query(criteria), update, FindAndModifyOptions.options().returnNew(true),
+        return mongoOps.findAndModify(Query.query(criteria),
+                update,
+                FindAndModifyOptions.options().returnNew(true),
                 WalletOperationEntity.class);
     }
 }

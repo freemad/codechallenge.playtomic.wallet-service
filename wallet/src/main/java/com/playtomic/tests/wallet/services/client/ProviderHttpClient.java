@@ -15,6 +15,8 @@ import tools.jackson.databind.JsonNode;
 import java.net.URI;
 import java.time.Duration;
 
+import static com.playtomic.tests.wallet.constants.FixtureCaptureParam.*;
+
 @RequiredArgsConstructor
 final class ProviderHttpClient {
     private final WebClient client;
@@ -46,12 +48,12 @@ final class ProviderHttpClient {
 
     Mono<Void> refund(URI endpoint, String paymentId) {
         return Mono.defer(() -> {
-            if (paymentId == null || !paymentId.matches("[A-Za-z0-9_-]{1,128}")) {
+            if (paymentId == null || !ID_PATTERN.matcher(paymentId).matches()) {
                 return Mono.error(new BusinessException(CommonErrorCode.ILLEGAL_ARGUMENT_EXCEPTION, "Invalid capture ID"));
             }
-            var uri = UriComponentsBuilder.fromUri(endpoint).pathSegment("captures", paymentId, "refund").build().toUri();
+            var uri = UriComponentsBuilder.fromUri(endpoint).pathSegment(CAPTURES, paymentId, REFUND).build().toUri();
             return post(uri, null, HttpStatus.OK, null).mapNotNull(ResponseEntity::getBody).flatMap(body ->
-                    paymentId.equals(body.path("id").asString()) && "REFUNDED".equals(body.path("status").asString())
+                    paymentId.equals(body.path(ID).asString()) && REFUNDED.equals(body.path(STATUS).asString())
                             ? Mono.<Void>empty() : Mono.error(new BusinessException(CommonErrorCode.ILLEGAL_STATE_EXCEPTION,
                             "Invalid refund confirmation")));
         });
