@@ -123,6 +123,25 @@ public class WalletOperationEntityService implements IWalletEntityService<Wallet
                 WalletOperationMongoStatus.REVIEW_REQUIRED, operation.getUpdatedAt(), Instant.now()).then();
     }
 
+    /** Called inside settlement: consume the return allowance, or report an ineligible purchase. */
+    public Mono<Boolean> claimRefund(WalletOperationModel refund) {
+        return repository.findById(refund.getPurchaseOperationId())
+                .filter(p -> p.getType() == WalletOperationMongoType.SPEND && p.getStatus() == WalletOperationMongoStatus.SUCCEEDED
+                        && refund.getWalletId().equals(p.getWalletId()) && refund.getCurrency().equals(p.getCurrency()))
+                .flatMap(p -> {
+                    var previous = p.getRefundedAmount();
+                    var next = previous == null ? refund.getAmount() : previous.add(refund.getAmount());
+                    if (next.compareTo(p.getAmount()) > 0) return Mono.just(false);
+                    try {
+                        return repository.advanceRefundedAmount(p.getId(), p.getType(), p.getStatus(),
+                                previous == null ? null : new Decimal128(previous), new Decimal128(next))
+                                .map(count -> count == 1L);
+                    } catch (NumberFormatException inexact) {
+                        return Mono.error(new BusinessException(WalletErrorCode.INVALID_REQUEST, "Refund total is not exactly representable", inexact));
+                    }
+                }).defaultIfEmpty(false);
+    }
+
     private Mono<WalletOperationModel> mapOperation(WalletOperationEntity entity) {
         return getMonoModelConverter().apply(entity)
                 .switchIfEmpty(Mono.error(() -> normalize(new IllegalStateException("Wallet operation could not be mapped"))));

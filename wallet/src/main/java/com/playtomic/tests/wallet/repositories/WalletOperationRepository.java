@@ -4,6 +4,7 @@ import com.playtomic.tests.common.contracts.models.IRepository;
 import com.playtomic.tests.wallet.entities.WalletOperationEntity;
 import com.playtomic.tests.wallet.enums.WalletOperationMongoStatus;
 import com.playtomic.tests.wallet.enums.WalletOperationMongoType;
+import org.bson.types.Decimal128;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.Query;
 import org.springframework.data.mongodb.repository.Update;
@@ -23,6 +24,12 @@ public interface WalletOperationRepository extends IRepository<WalletOperationEn
     /** Reads a page of matching operations no newer than the cutoff, ordered by update time and then identifier. */
     Flux<WalletOperationEntity> findByTypeAndStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAscIdAsc(
             WalletOperationMongoType type, WalletOperationMongoStatus status, Instant cutoff, Pageable page);
+
+    /** Advances the refunded amount of an operation record, guarding the write by purchase identity, previous total and original debit amount. */
+    @Query("{ '_id': ?0, 'type': ?1, 'status': ?2, 'refundedAmount': ?3, 'amount': { '$gte': ?4 } }")
+    @Update("{ '$set': { 'refundedAmount': ?4 } }")
+    Mono<Long> advanceRefundedAmount(String id, WalletOperationMongoType type, WalletOperationMongoStatus status,
+                                     Decimal128 previous, Decimal128 next);
 
     /** Postpones recovery of a recorded receipt only if the observed operation has not changed. */
     default Mono<Long> deferReceiptRecovery(String id, Instant expectedUpdatedAt, Instant updatedAt) {

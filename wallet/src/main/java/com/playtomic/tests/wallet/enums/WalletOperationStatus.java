@@ -22,6 +22,7 @@ public enum WalletOperationStatus {
     WALLET_OPERATION_STATUS_PAYMENT_REJECTED((short) 6, "payment_rejected"),
     WALLET_OPERATION_STATUS_PROVIDER_UNAVAILABLE((short) 7, "provider_unavailable"),
     WALLET_OPERATION_STATUS_WALLET_UNAVAILABLE((short) 8, "wallet_unavailable"),
+    WALLET_OPERATION_STATUS_REFUND_NOT_ALLOWED((short) 9, "refund_not_allowed"),
     WALLET_OPERATION_STATUS_ERROR(CommonParam.ENUM_ERROR_VALUE, CommonParam.ENUM_ERROR_NAME);
 
     private final short value;
@@ -44,4 +45,3 @@ public enum WalletOperationStatus {
         return EnumLookup.find(values(), status -> status.name.equals(name), "Unknown WalletOperationStatus name: " + name);
     }
 }
-

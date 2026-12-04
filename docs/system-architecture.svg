@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1075" viewBox="0 0 1400 1075" role="img" aria-labelledby="title desc">
-  <title id="title">Wallet service system design</title>
-  <desc id="desc">Base Compose runs the wallet, local payment fixture and a three-member MongoDB replica set. The separate loopback demo exposes top-ups. Only the reservation winner charges. The fixture saves referenced decisions. A receipt is recorded before atomic credit; a missing reply leaves the wallet in review. Optional reconciliation reads matching evidence without charging again. The optional relay publishes wallet events, and the auditor publishes discrepancy alerts.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1270" viewBox="0 0 1400 1270" role="img" aria-labelledby="title desc">
+  <title id="title">Wallet architecture: card top-ups, purchases and returns</title>
+  <desc id="desc">The wallet records Stripe receipts before crediting top-ups. Separately enabled loopback purchase routes authorize a shopper to debit one wallet and a returns operator to credit a successful purchase. MongoDB enforces the cumulative return limit and records settlement atomically; neither purchase nor return calls Stripe. Optional workers reconcile charges, publish events and audit balances.</desc>
   <style>
     text { fill: #f8fafc; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif }
     .h1 { font-size: 28px; font-weight: 700 }
@@ -35,11 +35,11 @@
     <marker id="arrow-amber" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path fill="#fbbf72" d="M0 0 L8 4 L0 8 Z"/></marker>
   </defs>
 
-  <rect width="1400" height="1075" rx="16" fill="#102635"/>
+  <rect width="1400" height="1270" rx="16" fill="#102635"/>
 
   <!-- Heading -->
   <text class="h1" x="30" y="50">Wallet service · system design</text>
-  <text class="sub" x="30" y="76">Compose topology · Spring WebFlux on JDK 25 · top-up path shown for the separate loopback demo</text>
+  <text class="sub" x="30" y="76">Compose topology · Spring WebFlux on JDK 25 · separate loopback demos for card top-ups and wallet purchases</text>
 
   <!-- Client -->
   <rect class="box" x="30" y="142" width="140" height="90" rx="10"/>
@@ -224,4 +224,25 @@
   <text class="small" x="872" y="980">PENDING → PROVIDER_UNAVAILABLE if the open circuit prevents dispatch.</text>
 
   <text class="muted" x="30" y="1058">Evidence lookup: local HTTP fixture only (127.0.0.1 or simulator). Kafka delivery requires a configured broker; in Compose, pass WALLET_OUTBOX_ENABLED via an override to enable the event relay.</text>
+
+  <!-- Purchases and returns -->
+  <rect class="box" x="30" y="1080" width="1340" height="160" rx="12"/>
+  <text class="box-title" x="52" y="1110">Purchases and returns · separate loopback demo · no card provider</text>
+  <rect class="card" x="52" y="1124" width="430" height="98" rx="8"/>
+  <text class="card-title" x="66" y="1146">WalletPurchaseControllerV1 → PurchaseDemoAccess</text>
+  <text class="line" x="66" y="1167">Shopper: PUT …/purchases/{purchaseId}</text>
+  <text class="line" x="66" y="1187">Returns operator: PUT …/purchases/{purchaseId}/refunds/{refundId}</text>
+  <text class="line" x="66" y="1207">Check role and wallet before every request, including replay.</text>
+  <path class="flow" d="M482 1174 H508"/>
+  <rect class="card" x="512" y="1124" width="330" height="98" rx="8"/>
+  <text class="card-title" x="526" y="1146">WalletMutationService · reserve or replay</text>
+  <text class="line" x="526" y="1167">SPEND: reserve one debit per purchase ID.</text>
+  <text class="line" x="526" y="1187">PURCHASE_REFUND: link the return to its purchase.</text>
+  <text class="line" x="526" y="1207">Matching completed retry → recorded result.</text>
+  <path class="flow" d="M842 1174 H868"/>
+  <rect class="card" x="872" y="1124" width="476" height="98" rx="8"/>
+  <text class="card-title" x="886" y="1146">WalletOperationService → MongoDB · settlement transaction</text>
+  <text class="line" x="886" y="1167">Debit only with sufficient funds. Return only against a successful debit.</text>
+  <text class="line" x="886" y="1187">Claim the remaining allowance, credit, post and enqueue the event together.</text>
+  <text class="line" x="886" y="1207">If the return exceeds the remainder: 422, no credit or ledger posting.</text>
 </svg>

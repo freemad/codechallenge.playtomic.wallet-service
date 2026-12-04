@@ -128,7 +128,7 @@ class WalletRepositoryConfigurationTest {
     @ParameterizedTest
     @CsvSource({"TOP_UP,1,PENDING,1", "SPEND,2,REVIEW_REQUIRED,2", "TOP_UP,1,RECEIPT_RECORDED,3",
             "SPEND,2,SUCCEEDED,4", "TOP_UP,1,INSUFFICIENT_FUNDS,5", "SPEND,2,PAYMENT_REJECTED,6",
-            "TOP_UP,1,PROVIDER_UNAVAILABLE,7", "SPEND,2,WALLET_UNAVAILABLE,8"})
+            "TOP_UP,1,PROVIDER_UNAVAILABLE,7", "SPEND,2,WALLET_UNAVAILABLE,8", "PURCHASE_REFUND,3,REFUND_NOT_ALLOWED,9"})
     void roundTripsStableOperationCodes(WalletOperationMongoType type, int typeCode,
                                         WalletOperationMongoStatus status, int statusCode) {
         var operation = new WalletOperationEntity("op", "wallet", type, BigDecimal.ONE, "EUR", status,
@@ -138,7 +138,7 @@ class WalletRepositoryConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 9, 255, 65537})
+    @ValueSource(ints = {0, 10, 255, 65537})
     void rejectsUnknownOperationCodes(int code) {
         var valid = new Document("type", 1).append("status", 1);
         for (String field : new String[]{"type", "status"}) {

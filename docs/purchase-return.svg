@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="282" viewBox="0 0 760 282" role="img" aria-labelledby="title desc">
+  <title id="title">One purchase, two partial returns</title>
+  <desc id="desc">Starting with €12, the shopper spends €10. The returns operator credits €3. Replaying that return adds nothing. A new €8 return exceeds the €7 remaining and is rejected. Returning the final €7 restores the wallet to €12. Three ledger postings, no card provider calls.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #f8fafc }
+    .heading { fill: #a5f3df; font-weight: 650 }
+    .step { font-size: 17px }
+    @media (prefers-reduced-motion: no-preference) {
+      .step { animation: highlight .8s ease-in-out var(--delay) 1 }
+      @keyframes highlight { 50% { fill: #71e6c5; text-decoration: underline } }
+    }
+  </style>
+  <rect width="760" height="282" rx="14" fill="#102635"/>
+  <text x="26" y="38" font-size="26" font-weight="700">One purchase, two partial returns</text>
+  <text x="26" y="65" font-size="16">Opening wallet balance: €12. All returns refer to the same €10 purchase.</text>
+  <g class="heading" font-size="16">
+    <text x="26" y="97">Action</text><text x="438" y="97">Wallet balance</text><text x="608" y="97">Still refundable</text>
+  </g>
+  <path d="M26 105 H734 M26 238 H734" stroke="#557385"/>
+  <text class="step" style="--delay:0s" y="127"><tspan x="26">Shopper spends €10</tspan><tspan x="438">€2</tspan><tspan x="608">€10</tspan></text>
+  <text class="step" style="--delay:.8s" y="152"><tspan x="26">Returns operator refunds €3</tspan><tspan x="438">€5</tspan><tspan x="608">€7</tspan></text>
+  <text class="step" style="--delay:1.6s" y="177"><tspan x="26">Retry the same €3 return → replay</tspan><tspan x="438">€5</tspan><tspan x="608">€7</tspan></text>
+  <text class="step" style="--delay:2.4s" y="202"><tspan x="26">Request a new €8 return → rejected</tspan><tspan x="438">€5</tspan><tspan x="608">€7</tspan></text>
+  <text class="step" style="--delay:3.2s" y="227"><tspan x="26">Refund the remaining €7 with a new ID</tspan><tspan x="438">€12</tspan><tspan x="608">€0</tspan></text>
+  <text x="26" y="265" font-size="17">Ledger: −€10, +€3, +€7. No posting for a replay or rejection. No provider call.</text>
+</svg>

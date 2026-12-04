@@ -22,7 +22,7 @@ A useful interview opening:
 
 Start with the simplest request: `GET /api/v1/wallets/{id}`. `WalletControllerV1` calls `WalletLookupService`, which reads through `WalletEntityService`. An **entity** describes Mongo storage, a **model** is what application logic works with, and a **DTO** describes the versioned HTTP response. MapStruct handles the conversions. These boundaries let storage and client-facing representations change independently.
 
-The controller translates the result into HTTP: `200` for success, `400` for an invalid ID, `404` for a missing wallet. A lookup neither creates a wallet nor calls a provider. Lookup is available by default; the top-up and provider-discovery HTTP routes are only enabled for the loopback demo. Spending is internal. There is no public spend or refund API.
+The controller translates the result into HTTP: `200` for success, `400` for an invalid ID, `404` for a missing wallet. A lookup neither creates a wallet nor calls a provider. Lookup is available by default; the top-up and provider-discovery HTTP routes are only enabled for the loopback demo. A separately enabled [purchase and partial-return demo](purchase-return.svg) lets a shopper spend and a returns operator credit that purchase. Neither action contacts a card provider.
 
 ## 3. Follow the top-up
 
@@ -123,4 +123,3 @@ Be candid about scope: this is a demo with tested payment failure handling, not 
 Pause and answer aloud before reading on. Cover three things: who may dispatch, what evidence exists, and what the service does when evidence is missing.
 
 **Model answer:** “We find the existing reservation, so the retry does not dispatch another charge. Without a receipt we cannot yet credit the wallet. We look for matching provider evidence using the original reference. If it establishes acceptance, we record the receipt and settle locally. If it doesn’t, the operation stays in review. We prefer a visible unresolved payment to either charging twice or inventing a credit.”
-
